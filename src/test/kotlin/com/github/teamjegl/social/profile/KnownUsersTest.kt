@@ -26,7 +26,11 @@ class KnownUsersTest {
     }
 
     private fun verifyProjection(dataSource: DriverManagerDataSource) {
-        Flyway.configure().dataSource(dataSource).load().migrate()
+        Flyway
+            .configure()
+            .dataSource(dataSource)
+            .load()
+            .migrate()
         val jdbc = JdbcClient.create(dataSource)
         val id = UUID.randomUUID()
         TransactionTemplate(JdbcTransactionManager(dataSource)).executeWithoutResult { transaction ->

@@ -18,7 +18,6 @@ import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.kafka.support.SendResult
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
-import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.postgresql.PostgreSQLContainer
 import tools.jackson.databind.JsonNode
@@ -38,14 +37,12 @@ class RelationshipIntegrationTest
     @Autowired
     constructor(
         private val service: RelationshipService,
+        private val knownUsers: KnownUsers,
         private val db: JdbcClient,
         private val transactions: TransactionTemplate,
         private val mapper: ObjectMapper,
         @LocalServerPort private val port: Int,
     ) {
-        @MockitoBean
-        private lateinit var knownUsers: KnownUsers
-
         @Test
         fun `public follows are immediate and reciprocal follows are mutual`() {
             val owner = user()
@@ -234,7 +231,10 @@ class RelationshipIntegrationTest
         }
 
         @Suppress("UNCHECKED_CAST")
-        private fun mockKafka(): KafkaTemplate<String, String> = Mockito.mock(KafkaTemplate::class.java) as KafkaTemplate<String, String>
+        private fun mockKafka(): KafkaTemplate<String, String> {
+            val template = Mockito.mock(KafkaTemplate::class.java)
+            return template as KafkaTemplate<String, String>
+        }
 
         private fun outboxByUser(user: UUID): List<JsonNode> =
             db
@@ -251,7 +251,7 @@ class RelationshipIntegrationTest
 
         private fun id(): UUID = ids.next()
 
-        private fun user(): UUID = id().also { Mockito.`when`(knownUsers.exists(it)).thenReturn(true) }
+        private fun user(): UUID = id().also(knownUsers::record)
 
         private fun json(response: HttpResponse<String>): JsonNode = mapper.readTree(response.body())
 

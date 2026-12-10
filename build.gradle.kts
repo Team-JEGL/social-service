@@ -43,10 +43,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation("com.github.teamjegl:common-test")
-    testImplementation("com.github.teamjegl:common-contracts:1.3.0")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    testImplementation("org.testcontainers:testcontainers-kafka")
     testImplementation("com.networknt:json-schema-validator:2.0.8")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 

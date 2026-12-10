@@ -84,7 +84,7 @@ private val uuid7 = Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3
 
 fun isUuid7(value: String?) = value != null && uuid7.matches(value)
 
-fun parseUserId(value: String): UUID {
-    if (!isUuid7(value)) throw RelationshipFailure(400, "VALIDATION_FAILED")
+fun parseUserId(value: String?): UUID {
+    if (value == null || !isUuid7(value)) throw RelationshipFailure(400, "VALIDATION_FAILED")
     return UUID.fromString(value)
 }

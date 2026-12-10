@@ -21,7 +21,7 @@ Java 25와 PostgreSQL 18 및 Kafka가 필요합니다. 먼저 인접한 `platfor
 | `SOCIAL_JWT_ISSUER`, `SOCIAL_JWT_JWK_SET_URI`(선택) | OIDC 발급자 및 JWKS 주소 |
 | `SOCIAL_KAFKA_BOOTSTRAP_SERVERS` | Kafka 주소. 로컬 기본값은 `localhost:9092` |
 
-`./gradlew --no-daemon --max-workers=2 bootRun`으로 시작합니다. API에는 `social-service`를 audience로 하는 사용자 토큰과 `social.relationship:read` 또는 `social.relationship:write` scope가 필요합니다.
+`./gradlew --no-daemon --max-workers=2 bootRun`으로 시작합니다. API에는 `social-service`를 audience로 하는 사용자 토큰과 `social.relationship:read` 또는 `social.relationship:write` scope가 필요합니다. 플랫폼 발급자를 사용하는 환경에서는 해당 scope와 audience를 발급자에서 지원해야 합니다.
 
 사용자 존재 여부는 `user.profile.events`에서 로컬 DB로 동기화됩니다. 신규 DB에서 주제의 보존 구간을 재생하고도 기존 사용자의 이벤트가 없으면, 팔로우 등의 대상이 되기 전에 프로필 이벤트를 보충해야 합니다. 트랜잭션에서 저장한 관계 이벤트는 `social.relationship.events`로 발행되며, 소비자는 재전송에 대비해 이벤트 ID로 중복을 제거해야 합니다.
 
