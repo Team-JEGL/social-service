@@ -305,14 +305,14 @@ class RelationshipIntegrationTest
                     .sql("SELECT count(*) FROM relationship_outbox WHERE published_at IS NULL")
                     .query(Int::class.java)
                     .single()
-            repeat(backlog + 1) { transactions.executeWithoutResult { relay.publish() } }
+            repeat(backlog + 1) { relay.publish() }
             assertThat(sent).containsExactly(expected.first())
 
             db
                 .sql("UPDATE relationship_outbox SET next_attempt_at = now() WHERE id = :id")
                 .param("id", UUID.fromString(expected.first()))
                 .update()
-            repeat(expected.size) { transactions.executeWithoutResult { relay.publish() } }
+            repeat(expected.size) { relay.publish() }
             assertThat(sent).containsExactly(expected.first(), expected.first(), expected.last())
         }
 
