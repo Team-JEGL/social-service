@@ -24,6 +24,7 @@ class RelationshipService(
     ): Follow {
         validatePair(owner, target)
         store.lockPair(owner, target)
+        requireUnblocked(owner, target)
         store.follow(owner, target)?.let { return it }
         requireKnownUser(target)
         val relationshipId = store.relationshipId(owner, target) ?: store.newId()
@@ -42,6 +43,7 @@ class RelationshipService(
         requester: UUID,
     ): Follow {
         store.lockPair(owner, requester)
+        requireUnblocked(owner, requester)
         val follow =
             store.follow(requester, owner)
                 ?: throw RelationshipFailure(404, "SOCIAL_FOLLOW_REQUEST_NOT_FOUND")
@@ -225,6 +227,15 @@ class RelationshipService(
         target: UUID,
     ) {
         if (owner == target) throw RelationshipFailure(400, "SOCIAL_SELF_RELATION_NOT_ALLOWED")
+    }
+
+    private fun requireUnblocked(
+        owner: UUID,
+        target: UUID,
+    ) {
+        if (store.block(owner, target) != null || store.block(target, owner) != null) {
+            throw RelationshipFailure(409, "SOCIAL_RELATIONSHIP_BLOCKED")
+        }
     }
 
     private fun requireKnownUser(target: UUID) {

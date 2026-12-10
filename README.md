@@ -7,7 +7,7 @@ Team-JEGL의 팔로우 관계 서비스입니다. Kotlin, Spring Boot, PostgreSQ
 - 공개 계정은 즉시 팔로우됩니다. 비공개 계정은 대상 사용자가 요청을 승인하면 팔로우됩니다.
 - `GET/PATCH /api/v1/me/social-settings`에서 `followApproval`을 관리합니다. 기본값은 `PUBLIC`이고, `PRIVATE`은 요청·승인 방식입니다. PATCH는 `application/merge-patch+json`을 사용합니다.
 - 목록은 최신 생성 시각부터 조회하며, 같은 시각에는 ID로 순서를 결정합니다. 다음 페이지를 요청할 때 응답의 `nextCursor`를 그대로 전달합니다.
-- 차단은 양방향 팔로우와 대기 요청을 해제합니다. 차단과 뮤트의 조회 범위는 설정한 본인입니다. 재팔로우 제한, 프로필 조회·검색 제한, 피드 필터 적용은 후속 범위입니다.
+- 차단은 양방향 팔로우와 대기 요청을 해제합니다. 차단 중에는 양쪽 모두 팔로우와 요청 승인이 제한되며 동일한 `409 SOCIAL_RELATIONSHIP_BLOCKED`가 반환됩니다. 차단과 뮤트의 조회 범위는 설정한 본인입니다. 프로필 조회·검색 제한과 피드 필터 적용은 후속 범위입니다.
 
 [OpenAPI 및 상위 계약의 스냅샷](contracts/openapi/social-service.openapi.yaml)을 참고하세요. 그룹과 초대 경로는 후속 범위입니다.
 

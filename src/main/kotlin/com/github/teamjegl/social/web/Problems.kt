@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
+import org.springframework.beans.TypeMismatchException
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -15,6 +17,7 @@ import tools.jackson.databind.ObjectMapper
 import java.util.Locale
 import java.util.UUID
 
+@Order(-1)
 @RestControllerAdvice
 class Problems(
     private val mapper: ObjectMapper,
@@ -33,7 +36,7 @@ class Problems(
                     Problem(failure.status, failure.code)
                 }
 
-                is HttpMessageNotReadableException -> {
+                is HttpMessageNotReadableException, is TypeMismatchException -> {
                     Problem(400, "VALIDATION_FAILED")
                 }
 
@@ -47,7 +50,7 @@ class Problems(
                     Problem(500, "INTERNAL_ERROR")
                 }
             }
-        write(request, response, problem.status, problem.code)
+        write(request, response, problem.status, problem.code, failure)
     }
 
     fun write(
@@ -55,6 +58,7 @@ class Problems(
         response: HttpServletResponse,
         status: Int,
         code: String,
+        failure: Exception? = null,
     ) {
         val traceId =
             request
@@ -66,6 +70,7 @@ class Problems(
         val slug = code.lowercase(Locale.ROOT).replace('_', '-')
         logger
             .atLevel(if (status >= 500) Level.ERROR else Level.DEBUG)
+            .apply { if (status >= 500) setCause(failure) }
             .log("Social response status={} code={} traceId={}", status, code, traceId)
         response.status = status
         response.contentType = MediaType.APPLICATION_PROBLEM_JSON_VALUE

@@ -30,7 +30,9 @@ import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class RelationshipIntegrationTest
@@ -109,6 +111,90 @@ class RelationshipIntegrationTest
             assertThat(call("GET", "/following?limit=101", owner).statusCode()).isEqualTo(400)
             assertThat(json(call("GET", "/following?cursor=bad", owner))["code"].asString())
                 .isEqualTo("PAGINATION_CURSOR_INVALID")
+        }
+
+        @Test
+        fun `invalid query types return validation errors`() {
+            val owner = user()
+            for (query in listOf("state=FOO", "limit=abc")) {
+                val response = call("GET", "/following?$query", owner)
+                assertThat(response.statusCode()).isEqualTo(400)
+                assertThat(json(response).path("code").asString()).isEqualTo("VALIDATION_FAILED")
+            }
+        }
+
+        @Test
+        fun `cursor uses ID as a tiebreaker for identical creation times`() {
+            val owner = user()
+            val ids = List(3) { service.follow(owner, user()).relationshipId.toString() }
+            db
+                .sql("UPDATE follow_relationship SET created_at = now() WHERE follower_id = :owner")
+                .param("owner", owner)
+                .update()
+
+            var cursor: String? = null
+            val actual =
+                ids.map {
+                    val suffix = cursor?.let { value -> "&cursor=$value" }.orEmpty()
+                    val page = json(call("GET", "/following?limit=1$suffix", owner))
+                    cursor = page["nextCursor"].stringValue()
+                    page["items"][0]["relationshipId"].asString()
+                }
+            assertThat(actual).containsExactlyElementsOf(ids.sortedDescending())
+            assertThat(cursor).isNull()
+        }
+
+        @Test
+        fun `approval racing with cancellation leaves no relationship`() {
+            val requester = user()
+            val target = user()
+            call("PATCH", "/social-settings", target, """{"followApproval":"PRIVATE"}""")
+            service.follow(requester, target)
+
+            val start = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val approval =
+                    pool.submit<HttpResponse<String>> {
+                        start.await()
+                        call("POST", "/follow-requests/$requester/approval", target)
+                    }
+                val cancellation =
+                    pool.submit<HttpResponse<String>> {
+                        start.await()
+                        call("DELETE", "/following/$target", requester)
+                    }
+                start.countDown()
+                assertThat(cancellation.get(15, TimeUnit.SECONDS).statusCode()).isEqualTo(204)
+                val approvalStatus = approval.get(15, TimeUnit.SECONDS).statusCode()
+                assertThat(approvalStatus).isIn(200, 404)
+                val event = outboxByUser(requester).last()
+                val reason = if (approvalStatus == 200) "UNFOLLOWED" else "REQUEST_CANCELLED"
+                assertThat(event["data"]["reason"].asString()).isEqualTo(reason)
+                assertThat(service.status(requester, target).outgoing).isEqualTo("NONE")
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        @Test
+        fun `either direction of a block prevents following and approving`() {
+            val owner = user()
+            val other = user()
+            service.block(owner, other)
+
+            for ((caller, target) in listOf(owner to other, other to owner)) {
+                val follow = call("PUT", "/following/$target", caller)
+                val approve = call("POST", "/follow-requests/$target/approval", caller)
+                for (response in listOf(follow, approve)) {
+                    assertThat(response.statusCode()).isEqualTo(409)
+                    assertThat(json(response)["code"].asString()).isEqualTo("SOCIAL_RELATIONSHIP_BLOCKED")
+                }
+                assertThat(service.status(caller, target).outgoing).isEqualTo("NONE")
+            }
+
+            service.unblock(owner, other)
+            assertThat(call("PUT", "/following/$owner", other).statusCode()).isEqualTo(200)
         }
 
         @Test
