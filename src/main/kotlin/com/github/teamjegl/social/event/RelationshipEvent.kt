@@ -59,17 +59,32 @@ internal data class RelationshipEvent(
                 put("followeeId", targetId.toString())
             }
             when (type) {
-                FOLLOW_REQUESTED -> put("requestedAt", at.toString())
+                FOLLOW_REQUESTED -> {
+                    put("requestedAt", at.toString())
+                }
+
                 FOLLOW_CREATED -> {
                     require(via in followSources) { "follow-created requires a valid via" }
                     put("via", requireNotNull(via))
                     put("mutual", requireNotNull(mutual))
                     put("activatedAt", at.toString())
                 }
-                FOLLOW_DELETED -> putAll(deletion())
-                BLOCK_CREATED -> put("createdAt", at.toString())
-                BLOCK_DELETED -> put("deletedAt", at.toString())
-                else -> error("Unsupported relationship event: $type")
+
+                FOLLOW_DELETED -> {
+                    putAll(deletion())
+                }
+
+                BLOCK_CREATED -> {
+                    put("createdAt", at.toString())
+                }
+
+                BLOCK_DELETED -> {
+                    put("deletedAt", at.toString())
+                }
+
+                else -> {
+                    error("Unsupported relationship event: $type")
+                }
             }
         }
 

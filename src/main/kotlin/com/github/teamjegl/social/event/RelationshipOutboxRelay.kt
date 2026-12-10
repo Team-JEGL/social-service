@@ -40,8 +40,7 @@ class RelationshipOutboxRelay(
                     SET next_attempt_at = clock_timestamp() + interval '5 seconds'
                     WHERE id = :id
                     """.trimIndent(),
-                )
-                .param("id", id)
+                ).param("id", id)
                 .update()
         }
     }

@@ -1,14 +1,21 @@
 package com.github.teamjegl.social
 
 import com.github.teamjegl.common.core.UuidV7Generator
+import com.github.teamjegl.social.event.RelationshipOutbox.Companion.BLOCK_CREATED
+import com.github.teamjegl.social.event.RelationshipOutbox.Companion.FOLLOW_DELETED
+import com.github.teamjegl.social.event.RelationshipOutboxRelay
 import com.github.teamjegl.social.profile.KnownUsers
 import com.github.teamjegl.social.relationship.RelationshipService
+import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.kafka.core.KafkaTemplate
+import org.springframework.kafka.support.SendResult
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -23,6 +30,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -30,6 +38,7 @@ class RelationshipIntegrationTest
     @Autowired
     constructor(
         private val service: RelationshipService,
+        private val db: JdbcClient,
         private val transactions: TransactionTemplate,
         private val mapper: ObjectMapper,
         @LocalServerPort private val port: Int,
@@ -163,7 +172,82 @@ class RelationshipIntegrationTest
                 it.setRollbackOnly()
             }
             assertThat(service.status(owner, rolledBack).outgoing).isEqualTo("NONE")
+            assertThat(outboxByUser(rolledBack)).isEmpty()
+            assertThat(outboxByUser(other)).hasSize(1)
         }
+
+        @Test
+        fun `block deletion events preserve both states and share block causation`() {
+            val owner = user()
+            val other = user()
+            service.follow(owner, other)
+            call("PATCH", "/social-settings", owner, """{"followApproval":"PRIVATE"}""")
+            service.follow(other, owner)
+
+            service.block(owner, other)
+            val events = outboxByUser(other)
+            val cause = events.single { it["type"].asString() == BLOCK_CREATED }["id"].asString()
+            val deleted = events.filter { it["type"].asString() == FOLLOW_DELETED }
+            assertThat(deleted.map { it["causationid"].asString() }).containsExactly(cause, cause)
+            assertThat(deleted.map { it["data"]["previousState"].asString() })
+                .containsExactlyInAnyOrder("ACTIVE", "REQUESTED")
+            assertThat(deleted.map { it["data"]["reason"].asString() }).containsOnly("BLOCKED")
+        }
+
+        @Test
+        fun `relay retries a failed event and preserves order for its aggregate`() {
+            val owner = user()
+            val other = user()
+            val follow = service.follow(owner, other)
+            service.unfollow(owner, other)
+            val expected = outboxByUser(other).map { it["id"].asString() }
+            val sent = mutableListOf<String>()
+            val kafka = mockKafka()
+            val relay = RelationshipOutboxRelay(db, kafka)
+            Mockito.`when`(kafka.send(Mockito.any<ProducerRecord<String, String>>())).thenAnswer {
+                val record = it.getArgument<ProducerRecord<String, String>>(0)
+                if (record.key() == follow.relationshipId.toString()) {
+                    sent += mapper.readTree(record.value())["id"].asString()
+                    if (sent.size == 1) {
+                        return@thenAnswer CompletableFuture.failedFuture<SendResult<String, String>>(
+                            IllegalStateException("test delivery failure"),
+                        )
+                    }
+                }
+                CompletableFuture.completedFuture<SendResult<String, String>>(null)
+            }
+
+            val backlog =
+                db
+                    .sql("SELECT count(*) FROM relationship_outbox WHERE published_at IS NULL")
+                    .query(Int::class.java)
+                    .single()
+            repeat(backlog + 1) { transactions.executeWithoutResult { relay.publish() } }
+            assertThat(sent).containsExactly(expected.first())
+
+            db
+                .sql("UPDATE relationship_outbox SET next_attempt_at = now() WHERE id = :id")
+                .param("id", UUID.fromString(expected.first()))
+                .update()
+            repeat(expected.size) { transactions.executeWithoutResult { relay.publish() } }
+            assertThat(sent).containsExactly(expected.first(), expected.first(), expected.last())
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun mockKafka(): KafkaTemplate<String, String> = Mockito.mock(KafkaTemplate::class.java) as KafkaTemplate<String, String>
+
+        private fun outboxByUser(user: UUID): List<JsonNode> =
+            db
+                .sql(
+                    """
+                    SELECT payload FROM relationship_outbox
+                    WHERE payload LIKE :user
+                    ORDER BY sequence_number
+                    """.trimIndent(),
+                ).param("user", "%$user%")
+                .query(String::class.java)
+                .list()
+                .map(mapper::readTree)
 
         private fun id(): UUID = ids.next()
 
