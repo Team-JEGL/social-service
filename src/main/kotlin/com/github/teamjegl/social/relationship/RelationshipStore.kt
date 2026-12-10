@@ -10,6 +10,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
+@Suppress("TooManyFunctions")
 @Repository
 class RelationshipStore(
     private val jdbc: JdbcClient,
@@ -129,7 +130,10 @@ class RelationshipStore(
     fun add(block: Block) {
         jdbc
             .sql(
-                "INSERT INTO relationship_block (block_id, blocker_id, blocked_id, created_at) VALUES (:id, :owner, :target, :at)",
+                """
+                INSERT INTO relationship_block (block_id, blocker_id, blocked_id, created_at)
+                VALUES (:id, :owner, :target, :at)
+                """.trimIndent(),
             ).pair(block.blockerId, block.blockedId)
             .param("id", block.blockId)
             .param("at", block.createdAt.utc())
@@ -150,11 +154,11 @@ class RelationshipStore(
         owner: UUID,
         request: PageRequest,
     ): RelationshipPage<Block> {
+        val window = window("created_at", "block_id", request)
         val rows =
             jdbc
-                .sql(
-                    "SELECT * FROM relationship_block WHERE blocker_id = :owner ${window("created_at", "block_id", request)}",
-                ).param("owner", owner)
+                .sql("SELECT * FROM relationship_block WHERE blocker_id = :owner $window")
+                .param("owner", owner)
                 .bindWindow(request)
                 .query(blockMapper)
                 .list()
@@ -194,11 +198,11 @@ class RelationshipStore(
         owner: UUID,
         request: PageRequest,
     ): RelationshipPage<Mute> {
+        val window = window("created_at", "muted_user_id", request)
         val rows =
             jdbc
-                .sql(
-                    "SELECT * FROM relationship_mute WHERE user_id = :owner ${window("created_at", "muted_user_id", request)}",
-                ).param("owner", owner)
+                .sql("SELECT * FROM relationship_mute WHERE user_id = :owner $window")
+                .param("owner", owner)
                 .bindWindow(request)
                 .query(muteMapper)
                 .list()

@@ -9,6 +9,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+@Suppress("TooManyFunctions")
 @Service
 @Transactional
 class RelationshipService(
@@ -32,7 +33,7 @@ class RelationshipService(
                 .start(relationshipId, owner, target, now(), privateAccount)
                 .withReverse(store.follow(target, owner)?.state)
         store.save(follow)
-        publishFollow(follow)
+        publishFollow(follow, "DIRECT")
         return follow
     }
 
@@ -47,7 +48,7 @@ class RelationshipService(
         if (follow.state == FollowState.ACTIVE) return follow
         val active = follow.approve(now()).withReverse(store.follow(owner, requester)?.state)
         store.save(active)
-        publishFollow(active)
+        publishFollow(active, "REQUEST_APPROVED")
         return active
     }
 
@@ -93,7 +94,14 @@ class RelationshipService(
         requireKnownUser(target)
         val block = Block(store.newId(), owner, target, now())
         store.add(block)
-        val eventId = outbox.append("block-created", owner, target, block.createdAt, resourceId = block.blockId)
+        val eventId =
+            outbox.append(
+                RelationshipOutbox.BLOCK_CREATED,
+                owner,
+                target,
+                block.createdAt,
+                aggregateId = block.blockId,
+            )
         store.follow(owner, target)?.let { deleteFollow(it, block.createdAt, "BLOCKED", eventId) }
         store.follow(target, owner)?.let { deleteFollow(it, block.createdAt, "BLOCKED", eventId) }
         return block
@@ -106,7 +114,7 @@ class RelationshipService(
         store.lockPair(owner, target)
         val block = store.block(owner, target) ?: return
         store.removeBlock(owner, target)
-        outbox.append("block-deleted", owner, target, now(), resourceId = block.blockId)
+        outbox.append(RelationshipOutbox.BLOCK_DELETED, owner, target, now(), aggregateId = block.blockId)
     }
 
     fun mute(
@@ -177,14 +185,19 @@ class RelationshipService(
         request: PageRequest,
     ) = store.mutes(owner, request)
 
-    private fun publishFollow(follow: Follow) {
+    private fun publishFollow(
+        follow: Follow,
+        via: String,
+    ) {
         val activatedAt = follow.activatedAt
         outbox.append(
-            if (activatedAt == null) "follow-requested" else "follow-created",
+            if (activatedAt == null) RelationshipOutbox.FOLLOW_REQUESTED else RelationshipOutbox.FOLLOW_CREATED,
             follow.followerId,
             follow.followeeId,
             activatedAt ?: follow.createdAt,
-            resourceId = follow.relationshipId,
+            aggregateId = follow.relationshipId,
+            mutual = activatedAt?.let { follow.mutual },
+            via = activatedAt?.let { via },
         )
     }
 
@@ -196,12 +209,12 @@ class RelationshipService(
     ) {
         store.deactivate(follow)
         outbox.append(
-            "follow-deleted",
+            RelationshipOutbox.FOLLOW_DELETED,
             follow.followerId,
             follow.followeeId,
             at,
             reason = reason,
-            resourceId = follow.relationshipId,
+            aggregateId = follow.relationshipId,
             previousState = follow.state.name,
             causationId = causationId,
         )

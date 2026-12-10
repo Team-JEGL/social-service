@@ -5,6 +5,7 @@ import com.github.teamjegl.social.relationship.FollowState
 import com.github.teamjegl.social.relationship.PageRequest
 import com.github.teamjegl.social.relationship.RelationshipFailure
 import com.github.teamjegl.social.relationship.RelationshipService
+import com.github.teamjegl.social.relationship.SocialSettings
 import com.github.teamjegl.social.relationship.SocialSettingsStore
 import com.github.teamjegl.social.relationship.parseUserId
 import org.springframework.http.HttpStatus
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.JsonNode
 
+@Suppress("TooManyFunctions")
 @RestController
 @RequestMapping("/api/v1/me")
 class RelationshipController(
@@ -139,7 +141,7 @@ class RelationshipController(
     fun updateSettings(
         @AuthenticationPrincipal jwt: Jwt,
         @RequestBody body: JsonNode,
-    ): Any {
+    ): SocialSettings {
         val value = body.get("followApproval")
         if (!body.isObject || body.size() != 1 || value?.isString != true) {
             throw RelationshipFailure(400, "VALIDATION_FAILED")

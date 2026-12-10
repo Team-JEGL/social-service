@@ -211,7 +211,8 @@ class RelationshipIntegrationTest
                     registry.add("spring.datasource.password", postgres::getPassword)
                 } else {
                     registry.add("spring.datasource.url") { local }
-                    registry.add("spring.datasource.username") { requireNotNull(System.getenv("SOCIAL_TEST_JDBC_USER")) }
+                    val user = requireNotNull(System.getenv("SOCIAL_TEST_JDBC_USER"))
+                    registry.add("spring.datasource.username") { user }
                     registry.add("spring.datasource.password") { "" }
                 }
                 registry.add("social.security.issuer", MockIssuer::issuer)

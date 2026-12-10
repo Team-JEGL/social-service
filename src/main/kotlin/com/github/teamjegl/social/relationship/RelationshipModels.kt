@@ -42,6 +42,8 @@ data class PagePosition(
     val id: UUID,
 )
 
+private const val MAX_CURSOR_LENGTH = 512
+
 class PageRequest(
     val limit: Int,
     cursor: String?,
@@ -70,7 +72,7 @@ class PageRequest(
 
     private fun decode(cursor: String): PagePosition =
         runCatching {
-            require(cursor.length in 1..512)
+            require(cursor.length in 1..MAX_CURSOR_LENGTH)
             val (createdAt, id) = String(Base64.getUrlDecoder().decode(cursor), Charsets.UTF_8).split('/', limit = 2)
             PagePosition(Instant.parse(createdAt), parseUserId(id)).also {
                 require(encode(it) == cursor)
