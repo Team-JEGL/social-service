@@ -30,13 +30,17 @@ class RelationshipController(
     private val settings: SocialSettingsStore,
 ) {
     @PutMapping("/following/{userId}")
-    fun follow(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.follow(owner(jwt), parseUserId(userId))
+    fun follow(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.follow(owner(jwt), parseUserId(userId))
 
     @DeleteMapping("/following/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun unfollow(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.unfollow(owner(jwt), parseUserId(userId))
+    fun unfollow(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.unfollow(owner(jwt), parseUserId(userId))
 
     @GetMapping("/following")
     fun following(
@@ -55,8 +59,10 @@ class RelationshipController(
 
     @DeleteMapping("/followers/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun removeFollower(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.removeFollower(owner(jwt), parseUserId(userId))
+    fun removeFollower(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.removeFollower(owner(jwt), parseUserId(userId))
 
     @GetMapping("/follow-requests")
     fun requests(
@@ -66,17 +72,23 @@ class RelationshipController(
     ) = relationships.requests(owner(jwt), PageRequest(limit, cursor))
 
     @PostMapping("/follow-requests/{userId}/approval")
-    fun approve(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.approve(owner(jwt), parseUserId(userId))
+    fun approve(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.approve(owner(jwt), parseUserId(userId))
 
     @DeleteMapping("/follow-requests/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun reject(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.reject(owner(jwt), parseUserId(userId))
+    fun reject(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.reject(owner(jwt), parseUserId(userId))
 
     @GetMapping("/relationships/{userId}")
-    fun status(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.status(owner(jwt), parseUserId(userId))
+    fun status(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.status(owner(jwt), parseUserId(userId))
 
     @GetMapping("/blocks")
     fun blocks(
@@ -86,13 +98,17 @@ class RelationshipController(
     ) = relationships.blocks(owner(jwt), PageRequest(limit, cursor))
 
     @PutMapping("/blocks/{userId}")
-    fun block(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.block(owner(jwt), parseUserId(userId))
+    fun block(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.block(owner(jwt), parseUserId(userId))
 
     @DeleteMapping("/blocks/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun unblock(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.unblock(owner(jwt), parseUserId(userId))
+    fun unblock(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.unblock(owner(jwt), parseUserId(userId))
 
     @GetMapping("/mutes")
     fun mutes(
@@ -102,25 +118,35 @@ class RelationshipController(
     ) = relationships.mutes(owner(jwt), PageRequest(limit, cursor))
 
     @PutMapping("/mutes/{userId}")
-    fun mute(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.mute(owner(jwt), parseUserId(userId))
+    fun mute(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.mute(owner(jwt), parseUserId(userId))
 
     @DeleteMapping("/mutes/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun unmute(@AuthenticationPrincipal jwt: Jwt, @PathVariable userId: String) =
-        relationships.unmute(owner(jwt), parseUserId(userId))
+    fun unmute(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable userId: String,
+    ) = relationships.unmute(owner(jwt), parseUserId(userId))
 
     @GetMapping("/social-settings")
-    fun getSettings(@AuthenticationPrincipal jwt: Jwt) = settings.get(owner(jwt))
+    fun getSettings(
+        @AuthenticationPrincipal jwt: Jwt,
+    ) = settings.get(owner(jwt))
 
     @PatchMapping("/social-settings", consumes = ["application/merge-patch+json"])
-    fun updateSettings(@AuthenticationPrincipal jwt: Jwt, @RequestBody body: JsonNode): Any {
+    fun updateSettings(
+        @AuthenticationPrincipal jwt: Jwt,
+        @RequestBody body: JsonNode,
+    ): Any {
         val value = body.get("followApproval")
         if (!body.isObject || body.size() != 1 || value?.isString != true) {
             throw RelationshipFailure(400, "VALIDATION_FAILED")
         }
-        val approval = FollowApproval.entries.find { it.name == value.asString() }
-            ?: throw RelationshipFailure(400, "VALIDATION_FAILED")
+        val approval =
+            FollowApproval.entries.find { it.name == value.asString() }
+                ?: throw RelationshipFailure(400, "VALIDATION_FAILED")
         return settings.update(owner(jwt), approval)
     }
 

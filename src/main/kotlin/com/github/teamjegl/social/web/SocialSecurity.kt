@@ -63,9 +63,11 @@ class SocialSecurity(
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests {
                 it.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                it.requestMatchers(HttpMethod.GET, "/api/v1/me/**")
+                it
+                    .requestMatchers(HttpMethod.GET, "/api/v1/me/**")
                     .access(access("social.relationship:read", ::userToken))
-                it.requestMatchers("/api/v1/me/**")
+                it
+                    .requestMatchers("/api/v1/me/**")
                     .access(access("social.relationship:write", ::userToken))
                 it.anyRequest().denyAll()
             }.oauth2ResourceServer {

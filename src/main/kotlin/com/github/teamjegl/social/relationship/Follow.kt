@@ -14,11 +14,9 @@ data class Follow(
     val activatedAt: Instant?,
     val mutual: Boolean = false,
 ) {
-    fun approve(at: Instant): Follow =
-        if (state == FollowState.ACTIVE) this else copy(state = FollowState.ACTIVE, activatedAt = at)
+    fun approve(at: Instant): Follow = if (state == FollowState.ACTIVE) this else copy(state = FollowState.ACTIVE, activatedAt = at)
 
-    fun withReverse(reverse: FollowState?): Follow =
-        copy(mutual = state == FollowState.ACTIVE && reverse == FollowState.ACTIVE)
+    fun withReverse(reverse: FollowState?): Follow = copy(mutual = state == FollowState.ACTIVE && reverse == FollowState.ACTIVE)
 
     companion object {
         fun start(

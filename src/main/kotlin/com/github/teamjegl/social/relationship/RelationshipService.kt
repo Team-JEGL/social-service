@@ -17,24 +17,33 @@ class RelationshipService(
     private val knownUsers: KnownUsers,
     private val outbox: RelationshipOutbox,
 ) {
-    fun follow(owner: UUID, target: UUID): Follow {
+    fun follow(
+        owner: UUID,
+        target: UUID,
+    ): Follow {
         validatePair(owner, target)
         store.lockPair(owner, target)
         store.follow(owner, target)?.let { return it }
         requireKnownUser(target)
         val relationshipId = store.relationshipId(owner, target) ?: store.newId()
         val privateAccount = settings.get(target).followApproval == FollowApproval.PRIVATE
-        val follow = Follow.start(relationshipId, owner, target, now(), privateAccount)
-            .withReverse(store.follow(target, owner)?.state)
+        val follow =
+            Follow
+                .start(relationshipId, owner, target, now(), privateAccount)
+                .withReverse(store.follow(target, owner)?.state)
         store.save(follow)
         publishFollow(follow)
         return follow
     }
 
-    fun approve(owner: UUID, requester: UUID): Follow {
+    fun approve(
+        owner: UUID,
+        requester: UUID,
+    ): Follow {
         store.lockPair(owner, requester)
-        val follow = store.follow(requester, owner)
-            ?: throw RelationshipFailure(404, "SOCIAL_FOLLOW_REQUEST_NOT_FOUND")
+        val follow =
+            store.follow(requester, owner)
+                ?: throw RelationshipFailure(404, "SOCIAL_FOLLOW_REQUEST_NOT_FOUND")
         if (follow.state == FollowState.ACTIVE) return follow
         val active = follow.approve(now()).withReverse(store.follow(owner, requester)?.state)
         store.save(active)
@@ -42,26 +51,42 @@ class RelationshipService(
         return active
     }
 
-    fun unfollow(owner: UUID, target: UUID) {
+    fun unfollow(
+        owner: UUID,
+        target: UUID,
+    ) {
         store.lockPair(owner, target)
         val follow = store.follow(owner, target) ?: return
         val reason = if (follow.state == FollowState.ACTIVE) "UNFOLLOWED" else "REQUEST_CANCELLED"
         deleteFollow(follow, now(), reason)
     }
 
-    fun removeFollower(owner: UUID, follower: UUID) {
+    fun removeFollower(
+        owner: UUID,
+        follower: UUID,
+    ) {
         store.lockPair(owner, follower)
-        store.follow(follower, owner)?.takeIf { it.state == FollowState.ACTIVE }
+        store
+            .follow(follower, owner)
+            ?.takeIf { it.state == FollowState.ACTIVE }
             ?.let { deleteFollow(it, now(), "REMOVED_BY_FOLLOWEE") }
     }
 
-    fun reject(owner: UUID, requester: UUID) {
+    fun reject(
+        owner: UUID,
+        requester: UUID,
+    ) {
         store.lockPair(owner, requester)
-        store.follow(requester, owner)?.takeIf { it.state == FollowState.REQUESTED }
+        store
+            .follow(requester, owner)
+            ?.takeIf { it.state == FollowState.REQUESTED }
             ?.let { deleteFollow(it, now(), "REQUEST_REJECTED") }
     }
 
-    fun block(owner: UUID, target: UUID): Block {
+    fun block(
+        owner: UUID,
+        target: UUID,
+    ): Block {
         validatePair(owner, target)
         store.lockPair(owner, target)
         store.block(owner, target)?.let { return it }
@@ -74,14 +99,20 @@ class RelationshipService(
         return block
     }
 
-    fun unblock(owner: UUID, target: UUID) {
+    fun unblock(
+        owner: UUID,
+        target: UUID,
+    ) {
         store.lockPair(owner, target)
         val block = store.block(owner, target) ?: return
         store.removeBlock(owner, target)
         outbox.append("block-deleted", owner, target, now(), resourceId = block.blockId)
     }
 
-    fun mute(owner: UUID, target: UUID): Mute {
+    fun mute(
+        owner: UUID,
+        target: UUID,
+    ): Mute {
         validatePair(owner, target)
         store.lockPair(owner, target)
         store.mute(owner, target)?.let { return it }
@@ -89,13 +120,19 @@ class RelationshipService(
         return Mute(owner, target, now()).also(store::add)
     }
 
-    fun unmute(owner: UUID, target: UUID) {
+    fun unmute(
+        owner: UUID,
+        target: UUID,
+    ) {
         store.lockPair(owner, target)
         store.removeMute(owner, target)
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun status(owner: UUID, target: UUID): RelationshipStatus {
+    fun status(
+        owner: UUID,
+        target: UUID,
+    ): RelationshipStatus {
         validatePair(owner, target)
         val outgoing = store.follow(owner, target)
         val incoming = store.follow(target, owner)
@@ -110,19 +147,35 @@ class RelationshipService(
     }
 
     @Transactional(readOnly = true)
-    fun following(owner: UUID, state: FollowState?, request: PageRequest) = store.follows(owner, true, state, request)
+    fun following(
+        owner: UUID,
+        state: FollowState?,
+        request: PageRequest,
+    ) = store.follows(owner, true, state, request)
 
     @Transactional(readOnly = true)
-    fun followers(owner: UUID, request: PageRequest) = store.follows(owner, false, FollowState.ACTIVE, request)
+    fun followers(
+        owner: UUID,
+        request: PageRequest,
+    ) = store.follows(owner, false, FollowState.ACTIVE, request)
 
     @Transactional(readOnly = true)
-    fun requests(owner: UUID, request: PageRequest) = store.follows(owner, false, FollowState.REQUESTED, request)
+    fun requests(
+        owner: UUID,
+        request: PageRequest,
+    ) = store.follows(owner, false, FollowState.REQUESTED, request)
 
     @Transactional(readOnly = true)
-    fun blocks(owner: UUID, request: PageRequest) = store.blocks(owner, request)
+    fun blocks(
+        owner: UUID,
+        request: PageRequest,
+    ) = store.blocks(owner, request)
 
     @Transactional(readOnly = true)
-    fun mutes(owner: UUID, request: PageRequest) = store.mutes(owner, request)
+    fun mutes(
+        owner: UUID,
+        request: PageRequest,
+    ) = store.mutes(owner, request)
 
     private fun publishFollow(follow: Follow) {
         val activatedAt = follow.activatedAt
@@ -135,7 +188,12 @@ class RelationshipService(
         )
     }
 
-    private fun deleteFollow(follow: Follow, at: Instant, reason: String, causationId: UUID? = null) {
+    private fun deleteFollow(
+        follow: Follow,
+        at: Instant,
+        reason: String,
+        causationId: UUID? = null,
+    ) {
         store.deactivate(follow)
         outbox.append(
             "follow-deleted",
@@ -149,7 +207,10 @@ class RelationshipService(
         )
     }
 
-    private fun validatePair(owner: UUID, target: UUID) {
+    private fun validatePair(
+        owner: UUID,
+        target: UUID,
+    ) {
         if (owner == target) throw RelationshipFailure(400, "SOCIAL_SELF_RELATION_NOT_ALLOWED")
     }
 

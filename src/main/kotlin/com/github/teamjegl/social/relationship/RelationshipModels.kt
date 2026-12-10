@@ -4,9 +4,18 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
-data class Block(val blockId: UUID, val blockerId: UUID, val blockedId: UUID, val createdAt: Instant)
+data class Block(
+    val blockId: UUID,
+    val blockerId: UUID,
+    val blockedId: UUID,
+    val createdAt: Instant,
+)
 
-data class Mute(val userId: UUID, val mutedUserId: UUID, val createdAt: Instant)
+data class Mute(
+    val userId: UUID,
+    val mutedUserId: UUID,
+    val createdAt: Instant,
+)
 
 data class RelationshipStatus(
     val userId: UUID,
@@ -17,20 +26,36 @@ data class RelationshipStatus(
     val muting: Boolean,
 )
 
-data class RelationshipPage<T>(val items: List<T>, val nextCursor: String?, val hasNext: Boolean)
+data class RelationshipPage<T>(
+    val items: List<T>,
+    val nextCursor: String?,
+    val hasNext: Boolean,
+)
 
-class RelationshipFailure(val status: Int, val code: String) : RuntimeException(code)
+class RelationshipFailure(
+    val status: Int,
+    val code: String,
+) : RuntimeException(code)
 
-data class PagePosition(val createdAt: Instant, val id: UUID)
+data class PagePosition(
+    val createdAt: Instant,
+    val id: UUID,
+)
 
-class PageRequest(val limit: Int, cursor: String?) {
+class PageRequest(
+    val limit: Int,
+    cursor: String?,
+) {
     val before: PagePosition? = cursor?.let(::decode)
 
     init {
         if (limit !in 1..100) throw RelationshipFailure(400, "VALIDATION_FAILED")
     }
 
-    fun <T> page(rows: List<T>, position: (T) -> PagePosition): RelationshipPage<T> {
+    fun <T> page(
+        rows: List<T>,
+        position: (T) -> PagePosition,
+    ): RelationshipPage<T> {
         val items = rows.take(limit)
         val hasNext = rows.size > limit
         val nextCursor = if (hasNext) encode(position(items.last())) else null
@@ -38,7 +63,9 @@ class PageRequest(val limit: Int, cursor: String?) {
     }
 
     private fun encode(position: PagePosition): String =
-        Base64.getUrlEncoder().withoutPadding()
+        Base64
+            .getUrlEncoder()
+            .withoutPadding()
             .encodeToString("${position.createdAt}/${position.id}".toByteArray(Charsets.UTF_8))
 
     private fun decode(cursor: String): PagePosition =

@@ -1,5 +1,6 @@
 package com.github.teamjegl.social
 
+import com.github.teamjegl.common.core.UuidV7Generator
 import com.github.teamjegl.social.profile.KnownUsers
 import com.github.teamjegl.social.relationship.RelationshipService
 import org.assertj.core.api.Assertions.assertThat
@@ -8,7 +9,6 @@ import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
-import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -29,7 +29,6 @@ import java.util.concurrent.Executors
 class RelationshipIntegrationTest
     @Autowired
     constructor(
-        private val db: JdbcClient,
         private val service: RelationshipService,
         private val transactions: TransactionTemplate,
         private val mapper: ObjectMapper,
@@ -166,7 +165,7 @@ class RelationshipIntegrationTest
             assertThat(service.status(owner, rolledBack).outgoing).isEqualTo("NONE")
         }
 
-        private fun id(): UUID = db.sql("SELECT uuidv7()").query(UUID::class.java).single()
+        private fun id(): UUID = ids.next()
 
         private fun user(): UUID = id().also { Mockito.`when`(knownUsers.exists(it)).thenReturn(true) }
 
@@ -180,22 +179,26 @@ class RelationshipIntegrationTest
             scope: String = "social.relationship:read social.relationship:write",
             claims: Map<String, Any> = emptyMap(),
         ): HttpResponse<String> {
-            val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/api/v1/me$path"))
-                .timeout(Duration.ofSeconds(10))
+            val request =
+                HttpRequest
+                    .newBuilder(URI("http://127.0.0.1:$port/api/v1/me$path"))
+                    .timeout(Duration.ofSeconds(10))
             subject?.let {
                 request.header("Authorization", "Bearer ${MockIssuer.token(it.toString(), scope, overrides = claims)}")
             }
-            val publisher = if (body == null) {
-                HttpRequest.BodyPublishers.noBody()
-            } else {
-                request.header("Content-Type", "application/merge-patch+json")
-                HttpRequest.BodyPublishers.ofString(body)
-            }
+            val publisher =
+                if (body == null) {
+                    HttpRequest.BodyPublishers.noBody()
+                } else {
+                    request.header("Content-Type", "application/merge-patch+json")
+                    HttpRequest.BodyPublishers.ofString(body)
+                }
             return client.send(request.method(method, publisher).build(), HttpResponse.BodyHandlers.ofString())
         }
 
         companion object {
             private val client = HttpClient.newHttpClient()
+            private val ids = UuidV7Generator()
 
             @JvmStatic
             @DynamicPropertySource
@@ -208,7 +211,8 @@ class RelationshipIntegrationTest
                     registry.add("spring.datasource.password", postgres::getPassword)
                 } else {
                     registry.add("spring.datasource.url") { local }
-                    registry.add("spring.datasource.username") { System.getenv("SOCIAL_TEST_JDBC_USER") }
+                    registry.add("spring.datasource.username") { requireNotNull(System.getenv("SOCIAL_TEST_JDBC_USER")) }
+                    registry.add("spring.datasource.password") { "" }
                 }
                 registry.add("social.security.issuer", MockIssuer::issuer)
                 registry.add("social.security.jwk-set-uri", MockIssuer::jwks)
