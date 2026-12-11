@@ -33,7 +33,19 @@ class RelationshipOutbox(
     ): UUID {
         val id = ids.next()
         val event =
-            RelationshipEvent(type, actorId, targetId, at, aggregateId, reason, previousState, causationId, mutual, via)
+            RelationshipEvent(
+                type,
+                actorId,
+                targetId,
+                at,
+                aggregateId,
+                version = nextVersion(aggregateId),
+                reason = reason,
+                previousState = previousState,
+                causationId = causationId,
+                mutual = mutual,
+                via = via,
+            )
         jdbc
             .sql(
                 """
@@ -49,11 +61,26 @@ class RelationshipOutbox(
         return id
     }
 
+    // The counter survives deletion of domain rows and outbox cleanup.
+    private fun nextVersion(aggregateId: UUID): Long =
+        jdbc
+            .sql(
+                """
+                INSERT INTO relationship_event_version (aggregate_id, version)
+                VALUES (:id, 1)
+                ON CONFLICT (aggregate_id) DO UPDATE
+                    SET version = relationship_event_version.version + 1
+                RETURNING version
+                """.trimIndent(),
+            ).param("id", aggregateId)
+            .query(Long::class.javaObjectType)
+            .single()
+
     companion object {
-        const val FOLLOW_REQUESTED = "social.relationship.follow-requested.v1"
-        const val FOLLOW_CREATED = "social.relationship.follow-created.v1"
-        const val FOLLOW_DELETED = "social.relationship.follow-deleted.v1"
-        const val BLOCK_CREATED = "social.relationship.block-created.v1"
-        const val BLOCK_DELETED = "social.relationship.block-deleted.v1"
+        const val FOLLOW_REQUESTED = "social.relationship.follow-requested.v2"
+        const val FOLLOW_CREATED = "social.relationship.follow-created.v2"
+        const val FOLLOW_DELETED = "social.relationship.follow-deleted.v2"
+        const val BLOCK_CREATED = "social.relationship.block-created.v2"
+        const val BLOCK_DELETED = "social.relationship.block-deleted.v2"
     }
 }

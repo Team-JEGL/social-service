@@ -21,19 +21,19 @@ class RelationshipEventContractTest {
     private val json = ObjectMapper()
     private val producer = JsonMapper.builder().build()
     private val types = listOf(FOLLOW_REQUESTED, FOLLOW_CREATED, FOLLOW_DELETED, BLOCK_CREATED, BLOCK_DELETED)
-    private val registry =
-        SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12) { builder ->
-            val envelope = schema("cloudevent-envelope-1.1.0")
-            builder.schemas(mapOf(envelope.path("\$id").asText() to envelope.toString()))
-        }
+    private val contract = RelationshipEventContract()
 
     @Test
     fun `upstream examples have their declared validity`() {
-        types.forEach { type ->
+        val v1Types = types.map { it.removeSuffix(".v2") + ".v1" }
+        val groupV2Types =
+            listOf("invitation-created", "member-joined", "member-left", "role-changed")
+                .map { "social.group.$it.v2" }
+        (v1Types + types + groupV2Types).forEach { type ->
             val examples = File("contracts/events/examples/$type").listFiles().orEmpty()
             assertThat(examples.map(File::getName)).contains("valid-basic.json")
             examples.forEach { example ->
-                assertThat(contractErrors(type, json.readTree(example)).isEmpty())
+                assertThat(contract.errors(type, json.readTree(example)).isEmpty())
                     .describedAs(example.path)
                     .isEqualTo(example.name.startsWith("valid-"))
             }
@@ -54,18 +54,19 @@ class RelationshipEventContractTest {
                     UUID.fromString(data.path(if (block) "blockedId" else "followeeId").asText()),
                     Instant.parse(expected.path("time").asText()),
                     UUID.fromString(key),
+                    version = data.path("version").longValue(),
                     reason = data.path("reason").asText(null),
                     previousState = data.path("previousState").asText(null),
                     mutual = data.get("mutual")?.booleanValue(),
                     via = data.path("via").asText(null),
                 )
             val actual = serialize(input, UUID.fromString(expected.path("id").asText()))
-            assertThat(contractErrors(type, actual)).isEmpty()
+            assertThat(contract.errors(type, actual)).isEmpty()
             assertThat(actual.path("data")).isEqualTo(data)
             assertThat(actual.path("subject")).isEqualTo(expected.path("subject"))
             assertThat(actual.path("time")).isEqualTo(expected.path("time"))
             assertThat(actual.path("partitionkey").asText()).isEqualTo(key)
-            assertThat(schema(type).path("x-topic").asText()).isEqualTo(RELATIONSHIP_TOPIC)
+            assertThat(contract.schema(type).path("x-topic").asText()).isEqualTo(RELATIONSHIP_TOPIC)
         }
     }
 
@@ -80,13 +81,14 @@ class RelationshipEventContractTest {
                 UUID.fromString("01a22161-fe80-7000-8000-00000000a001"),
                 Instant.parse("2026-11-29T10:00:00Z"),
                 UUID.fromString("01a22161-fe80-7000-8000-00000000f001"),
+                version = 2,
                 reason = "BLOCKED",
                 previousState = "ACTIVE",
                 causationId = cause,
             )
 
         val actual = serialize(event, id)
-        assertThat(contractErrors(FOLLOW_DELETED, actual)).isEmpty()
+        assertThat(contract.errors(FOLLOW_DELETED, actual)).isEmpty()
         assertThat(actual.path("causationid").asText()).isEqualTo(cause.toString())
         assertThat(actual.path("correlationid").asText()).isEqualTo(cause.toString())
         assertThat(actual.at("/data/reason").asText()).isEqualTo("BLOCKED")
@@ -97,10 +99,24 @@ class RelationshipEventContractTest {
         event: RelationshipEvent,
         id: UUID,
     ): JsonNode = json.readTree(producer.writeValueAsString(event.envelope(id)))
+}
 
-    private fun schema(name: String): JsonNode = json.readTree(File("contracts/events/schemas/$name.schema.json"))
+internal class RelationshipEventContract {
+    private val json = ObjectMapper()
+    private val registry =
+        SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12) { builder ->
+            val envelope = schema("cloudevent-envelope-1.1.0")
+            builder.schemas(mapOf(envelope.path("\$id").asText() to envelope.toString()))
+        }
 
-    private fun contractErrors(
+    fun schema(name: String): JsonNode = json.readTree(File("contracts/events/schemas/$name.schema.json"))
+
+    fun errors(payload: String): List<String> {
+        val event = json.readTree(payload)
+        return errors(event.path("type").asText(), event)
+    }
+
+    fun errors(
         type: String,
         event: JsonNode,
     ): List<String> {
