@@ -105,8 +105,8 @@ internal class RelationshipEventContract {
     private val json = ObjectMapper()
     private val registry =
         SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12) { builder ->
-            val envelope = schema("cloudevent-envelope-1.1.0")
-            builder.schemas(mapOf(envelope.path("\$id").asText() to envelope.toString()))
+            val shared = listOf("cloudevent-envelope-1.1.0", "principal-ref-1.0.0").map { schema(it) }
+            builder.schemas(shared.associate { it.path("\$id").asText() to it.toString() })
         }
 
     fun schema(name: String): JsonNode = json.readTree(File("contracts/events/schemas/$name.schema.json"))

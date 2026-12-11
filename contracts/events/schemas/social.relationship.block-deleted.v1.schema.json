@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:team-jegl:contracts:social-service:event:social.relationship.block-deleted.v1",
   "title": "social.relationship.block-deleted.v1 — 차단 해제됨",
-  "description": "차단이 해제됐다. 해제된 팔로우는 복구하지 않는다. 같은 차단자→대상 쌍은 다시 차단해도 같은 blockId를 쓴다. 소비자는 차단 사실을 차단당한 사용자에게 드러내지 않는다. 차단의 나머지 효과(재팔로우·조회 제한)는 Q-07.",
+  "description": "차단이 해제됐다. 해제된 팔로우는 복구하지 않는다. blockId는 해제된 차단의 block-created.v1과 같다. 해제한 뒤 다시 차단하면 새 blockId를 발급하므로, 재차단의 block-created.v1은 이 이벤트와 다른 파티션에 들어갈 수 있다(파티션 키 = blockId). 소비자는 같은 쌍의 해제와 재차단 사이 순서를 파티션 순서로 가정하지 않고 blockId별로 상태를 관리한다. 소비자는 차단 사실을 차단당한 사용자에게 드러내지 않는다. 차단의 나머지 효과(재팔로우·조회 제한)는 Q-07.",
   "x-topic": "social.relationship.events",
   "x-producer": "social-service",
   "x-consumers": [

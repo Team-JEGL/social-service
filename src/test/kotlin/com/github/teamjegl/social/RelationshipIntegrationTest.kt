@@ -310,6 +310,35 @@ class RelationshipIntegrationTest
         }
 
         @Test
+        fun `concurrent follow toggles keep relationship versions gapless in outbox order`() {
+            val owner = user()
+            val other = user()
+            val rounds = 20
+            val start = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(4)
+            try {
+                val calls =
+                    List(rounds) { round ->
+                        Callable {
+                            start.await()
+                            if (round % 2 == 0) service.follow(owner, other) else service.unfollow(owner, other)
+                        }
+                    }
+                val futures = calls.map(pool::submit)
+                start.countDown()
+                futures.forEach { it.get(30, TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+
+            val events = outboxByUser(other)
+            assertThat(events).isNotEmpty()
+            assertThat(events.map { it["partitionkey"].asString() }.distinct()).hasSize(1)
+            assertThat(events.map { it.at("/data/version").asLong() })
+                .containsExactlyElementsOf((1L..events.size.toLong()).toList())
+        }
+
+        @Test
         fun `block versions are retained per block ID and a new block has a new identity`() {
             val owner = user()
             val other = user()
@@ -403,7 +432,8 @@ class RelationshipIntegrationTest
                 ).param("user", "%$user%")
                 .query(String::class.java)
                 .list()
-                .map { payload ->
+                .map { row ->
+                    val payload = requireNotNull(row)
                     assertThat(eventContract.errors(payload)).describedAs(payload).isEmpty()
                     mapper.readTree(payload)
                 }

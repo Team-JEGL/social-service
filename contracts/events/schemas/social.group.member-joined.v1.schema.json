@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:team-jegl:contracts:social-service:event:social.group.member-joined.v1",
+  "title": "social.group.member-joined.v1 — 구성원 가입",
+  "description": "구성원이 생겼다. joinedVia INVITATION이면 invitationId, JOIN_REQUEST면 joinRequestId가 필수다. 관리자가 승인한 가입 신청은 approvedBy에 그룹 명의와 실제 승인자를 기록한다(즉시 승인·FOUNDER·INVITATION은 null). 역할 키는 Q-08.",
+  "x-topic": "social.group.events",
+  "x-producer": "social-service",
+  "x-consumers": [
+    "challenge-service·schedule-service·deliberation-service (멤버십 조회 모델, E2~E5 계획)",
+    "notification-service (E2, 계획)"
+  ],
+  "x-partition-key": "/data/groupId",
+  "x-pending-decision": [
+    "Q-08"
+  ],
+  "x-envelope-note": "cloudevent-envelope 1.1.0은 platform-common 변경 요청(PLATFORM_COMMON_CHANGES.md). 1.0.0은 source /social-service·/content-service를 거부한다",
+  "allOf": [
+    {
+      "$ref": "urn:team-jegl:contracts:platform-common:schema:cloudevent-envelope:1.1.0"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "social.group.member-joined.v1"
+    },
+    "source": {
+      "const": "/social-service"
+    },
+    "subject": {
+      "type": "string",
+      "pattern": "^group/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "dataschema": {
+      "const": "urn:team-jegl:contracts:social-service:event:social.group.member-joined.v1"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "required": [
+        "groupId",
+        "userId",
+        "role",
+        "joinedVia",
+        "invitationId",
+        "joinRequestId",
+        "approvedBy",
+        "joinedAt"
+      ],
+      "properties": {
+        "groupId": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "userId": {
+          "$ref": "#/$defs/uuidV7"
+        },
+        "role": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,39}$",
+          "description": "값 목록 미확정(Q-08). 결정 후 enum으로 좁힌다",
+          "x-pending-decision": [
+            "Q-08"
+          ]
+        },
+        "joinedVia": {
+          "enum": [
+            "FOUNDER",
+            "INVITATION",
+            "JOIN_REQUEST"
+          ]
+        },
+        "invitationId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joinRequestId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approvedBy": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/actorContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joinedAt": {
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "joinedVia": {
+                "const": "INVITATION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "invitationId": {
+                "$ref": "#/$defs/uuidV7"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "joinedVia": {
+                "const": "JOIN_REQUEST"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "joinRequestId": {
+                "$ref": "#/$defs/uuidV7"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "uuidV7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "instant": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "actorContext": {
+      "type": "object",
+      "description": "행위의 명의(principal)와 실제 실행 사용자(executedBy). principal이 GROUP이면 authority(실행 시점 그룹 역할) 필수. principal이 USER이면 executedBy와 같은 사용자(생산자 검증). v3 §6.3",
+      "required": [
+        "principal",
+        "executedBy"
+      ],
+      "properties": {
+        "principal": {
+          "$ref": "urn:team-jegl:contracts:platform-common:schema:principal-ref:1.0.0"
+        },
+        "executedBy": {
+          "allOf": [
+            {
+              "$ref": "urn:team-jegl:contracts:platform-common:schema:principal-ref:1.0.0"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "USER"
+                }
+              }
+            }
+          ]
+        },
+        "authority": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "groupId",
+                "role"
+              ],
+              "properties": {
+                "groupId": {
+                  "$ref": "#/$defs/uuidV7"
+                },
+                "role": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{1,39}$",
+                  "description": "값 목록 미확정(Q-08). 결정 후 enum으로 좁힌다",
+                  "x-pending-decision": [
+                    "Q-08"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "principal": {
+            "properties": {
+              "type": {
+                "const": "GROUP"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "authority"
+        ],
+        "properties": {
+          "authority": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

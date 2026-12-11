@@ -1,0 +1,31 @@
+{
+  "specversion": "1.0",
+  "id": "01a22161-fe80-7000-8000-0000000ee306",
+  "source": "/social-service",
+  "type": "social.group.created.v1",
+  "subject": "group/01a22161-fe80-7000-8000-00000000c001",
+  "time": "2026-11-29T08:00:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:team-jegl:contracts:social-service:event:social.group.created.v1",
+  "partitionkey": "01a22161-fe80-7000-8000-00000000c001",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "correlationid": "01a22161-fe80-7000-8000-0000000ee306",
+  "data": {
+    "groupId": "01a22161-fe80-7000-8000-00000000c001",
+    "name": "주말 등산 모임",
+    "joinPolicy": "open",
+    "memberLimit": null,
+    "createdBy": {
+      "principal": {
+        "type": "USER",
+        "id": "01a22161-fe80-7000-8000-00000000a001"
+      },
+      "executedBy": {
+        "type": "USER",
+        "id": "01a22161-fe80-7000-8000-00000000a001"
+      },
+      "authority": null
+    },
+    "createdAt": "2026-11-29T08:00:00Z"
+  }
+}

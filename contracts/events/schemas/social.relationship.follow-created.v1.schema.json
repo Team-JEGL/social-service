@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:team-jegl:contracts:social-service:event:social.relationship.follow-created.v1",
   "title": "social.relationship.follow-created.v1 — 팔로우 성립(ACTIVE)",
-  "description": "팔로우가 ACTIVE가 됐다. via DIRECT = 즉시 팔로우, REQUEST_APPROVED = 요청 승인. mutual은 이 시점의 맞팔로우 여부. 같은 팔로워→대상 쌍은 다시 팔로우해도 같은 relationshipId를 쓴다. 그래서 한 쌍의 모든 이벤트가 한 파티션에서 순서대로 온다.",
+  "description": "팔로우가 ACTIVE가 됐다. via DIRECT = 즉시 팔로우, REQUEST_APPROVED = 요청 승인. mutual은 이 시점의 맞팔로우 여부. 같은 팔로워→대상 쌍은 다시 팔로우해도 같은 relationshipId를 쓴다. 한 쌍의 이벤트는 같은 파티션 키를 쓰며 최초 발행 순서를 보장한다. 같은 id의 중복은 늦게 도착할 수 있다(D-V41-25).",
   "x-topic": "social.relationship.events",
   "x-producer": "social-service",
   "x-consumers": [
