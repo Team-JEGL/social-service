@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.mockito.Mockito
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.DriverManagerDataSource
@@ -74,7 +75,7 @@ class RelationshipOutboxRelayTest {
                     timeout: Long,
                     unit: TimeUnit,
                 ): SendResult<String, String>? {
-                    assertThat(unit.toNanos(timeout)).isBetween(0L, TimeUnit.SECONDS.toNanos(10))
+                    assertThat(unit.toNanos(timeout)).isBetween(0L, TimeUnit.MILLISECONDS.toNanos(ACK_WAIT_MS))
                     assertThat(submitted).containsExactly(first, independent)
                     assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
                     TransactionTemplate(DataSourceTransactionManager(dataSource)).executeWithoutResult {
@@ -169,8 +170,17 @@ class RelationshipOutboxRelayTest {
             val record = it.getArgument<ProducerRecord<String, String>>(0)
             send(UUID.fromString(record.value()))
         }
-        return RelationshipOutboxRelay(db, kafka)
+        val kafkaProperties =
+            KafkaProperties().apply {
+                producer.properties["delivery.timeout.ms"] = ACK_WAIT_MS.toString()
+                producer.properties["max.block.ms"] = "5000"
+            }
+        return RelationshipOutboxRelay(db, kafka, kafkaProperties)
     }
 
     private fun acknowledged(): CompletableFuture<SendResult<String, String>> = CompletableFuture.completedFuture(null)
+
+    private companion object {
+        const val ACK_WAIT_MS = 2000L
+    }
 }

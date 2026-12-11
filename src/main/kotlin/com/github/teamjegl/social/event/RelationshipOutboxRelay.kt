@@ -1,8 +1,11 @@
 package com.github.teamjegl.social.event
 
+import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.kafka.autoconfigure.KafkaConfigBuilder
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.kafka.KafkaException
 import org.springframework.kafka.core.KafkaTemplate
@@ -24,8 +27,34 @@ internal const val RELATIONSHIP_TOPIC = "social.relationship.events"
 class RelationshipOutboxRelay(
     private val jdbc: JdbcClient,
     private val kafka: KafkaTemplate<String, String>,
+    kafkaProperties: KafkaProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    private val ackWaitMs: Long
+    private val sendWindowNanos: Long
+
+    init {
+        val producerProperties = KafkaConfigBuilder.of(kafkaProperties).producer().build()
+        ackWaitMs = timeoutMs(producerProperties, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)
+        val maxBlockMs = timeoutMs(producerProperties, ProducerConfig.MAX_BLOCK_MS_CONFIG)
+
+        // Divide the remaining time before multiplying so an oversized max.block.ms cannot overflow.
+        require(ackWaitMs < CLAIM_LEASE_MS && maxBlockMs <= (CLAIM_LEASE_MS - 1 - ackWaitMs) / BATCH_SIZE) {
+            "Relationship outbox requires $BATCH_SIZE * max.block.ms ($maxBlockMs) + " +
+                "delivery.timeout.ms ($ackWaitMs) to be less than the claim lease ($CLAIM_LEASE_MS ms)"
+        }
+        sendWindowNanos = TimeUnit.MILLISECONDS.toNanos(BATCH_SIZE * maxBlockMs)
+    }
+
+    private fun timeoutMs(
+        producerProperties: Map<String, Any>,
+        key: String,
+    ): Long {
+        val millis = producerProperties[key]?.toString()?.toLongOrNull()
+        require(millis != null && millis >= 0) { "Kafka producer $key must be a non-negative integer in milliseconds" }
+        return millis
+    }
 
     @Scheduled(fixedDelayString = "\${social.kafka.relay-delay-ms:250}")
     fun publish() {
@@ -33,9 +62,10 @@ class RelationshipOutboxRelay(
             "Relationship outbox dispatch requires autocommit JDBC statements"
         }
         val token = UUID.randomUUID()
-        val sendDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SEND_WINDOW_SECONDS)
-        val sends = claimBatch(token).map { event -> event.id to send(event.record, sendDeadline) }
-        val ackDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(ACK_WAIT_SECONDS)
+        val batch = claimBatch(token)
+        val sendDeadline = System.nanoTime() + sendWindowNanos
+        val sends = batch.map { event -> event.id to send(event.record, sendDeadline) }
+        val ackDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ackWaitMs)
         for ((id, future) in sends) {
             val delivered = awaitDelivery(future, ackDeadline)
             if (completeClaim(id, token, delivered) && !delivered) {
@@ -72,7 +102,7 @@ class RelationshipOutboxRelay(
                 claimed AS (
                     UPDATE relationship_outbox event
                     SET claim_token = :token,
-                        claim_expires_at = clock_timestamp() + interval '2 minutes'
+                        claim_expires_at = clock_timestamp() + interval '$CLAIM_LEASE_MS milliseconds'
                     FROM candidates
                     WHERE event.id = candidates.id
                     RETURNING event.id, event.partition_key, event.payload, event.sequence_number
@@ -92,7 +122,8 @@ class RelationshipOutboxRelay(
         record: ProducerRecord<String, String>,
         deadline: Long,
     ): CompletableFuture<SendResult<String, String>>? {
-        if (deadline - System.nanoTime() <= 0) return null
+        // A zero max.block.ms still allows immediate submissions.
+        if (sendWindowNanos > 0 && deadline - System.nanoTime() <= 0) return null
         return try {
             kafka.send(record)
         } catch (_: KafkaException) {
@@ -150,8 +181,6 @@ class RelationshipOutboxRelay(
     private companion object {
         const val BATCH_SIZE = 16
 
-        // With max.block.ms=5000, all 16 submissions plus the shared ack wait fit in the two-minute lease.
-        const val SEND_WINDOW_SECONDS = 85L
-        const val ACK_WAIT_SECONDS = 10L
+        const val CLAIM_LEASE_MS = 120_000L
     }
 }

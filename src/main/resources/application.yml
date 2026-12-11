@@ -20,6 +20,7 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
         enable.idempotence: true
+        # The relationship relay requires 16 * max.block.ms + delivery.timeout.ms < 120000.
         delivery.timeout.ms: 10000
         request.timeout.ms: 5000
         max.block.ms: 5000
