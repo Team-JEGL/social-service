@@ -94,6 +94,40 @@ class RelationshipIntegrationTest
         }
 
         @Test
+        fun `pending follow requests stay actionable after switching to public`() {
+            val target = user()
+            val approvedRequester = user()
+            val rejectedRequester = user()
+            val outgoing = "/following/$target"
+
+            assertThat(call("PATCH", "/social-settings", target, """{"followApproval":"PRIVATE"}""").statusCode())
+                .isEqualTo(200)
+            val pending = json(call("PUT", outgoing, approvedRequester))
+            assertThat(pending["state"].asString()).isEqualTo("REQUESTED")
+            assertThat(json(call("PUT", outgoing, rejectedRequester))["state"].asString()).isEqualTo("REQUESTED")
+
+            val settings = call("PATCH", "/social-settings", target, """{"followApproval":"PUBLIC"}""")
+            assertThat(settings.statusCode()).isEqualTo(200)
+            assertThat(json(settings)["followApproval"].asString()).isEqualTo("PUBLIC")
+            for (requester in listOf(approvedRequester, rejectedRequester)) {
+                val relationship = json(call("GET", "/relationships/$requester", target))
+                assertThat(relationship["incoming"].asString()).isEqualTo("REQUESTED")
+            }
+
+            val repeated = json(call("PUT", outgoing, approvedRequester))
+            assertThat(repeated["state"].asString()).isEqualTo("REQUESTED")
+            assertThat(repeated["relationshipId"]).isEqualTo(pending["relationshipId"])
+
+            val approved = call("POST", "/follow-requests/$approvedRequester/approval", target)
+            assertThat(approved.statusCode()).isEqualTo(200)
+            assertThat(json(approved)["state"].asString()).isEqualTo("ACTIVE")
+            assertThat(call("DELETE", "/follow-requests/$rejectedRequester", target).statusCode()).isEqualTo(204)
+            val rejected = json(call("GET", "/relationships/$rejectedRequester", target))
+            assertThat(rejected["incoming"].asString()).isEqualTo("NONE")
+            assertThat(json(call("GET", "/follow-requests", target))["items"].size()).isZero()
+        }
+
+        @Test
         fun `following uses descending keyset pages and validates input`() {
             val owner = user()
             val earlier = user()
