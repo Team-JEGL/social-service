@@ -23,7 +23,13 @@ Java 25와 PostgreSQL 18 및 Kafka가 필요합니다. 먼저 인접한 `platfor
 
 `./gradlew --no-daemon --max-workers=2 bootRun`으로 시작합니다. API에는 `social-service`를 audience로 하는 사용자 토큰과 `social.relationship:read` 또는 `social.relationship:write` scope가 필요합니다. 플랫폼 발급자를 사용하는 환경에서는 해당 scope와 audience를 발급자에서 지원해야 합니다.
 
-사용자 존재 여부는 `user.profile.events`에서 로컬 DB로 동기화됩니다. 신규 DB에서 주제의 보존 구간을 재생하고도 기존 사용자의 이벤트가 없으면, 팔로우 등의 대상이 되기 전에 프로필 이벤트를 보충해야 합니다. 트랜잭션에서 저장한 관계 이벤트는 `social.relationship.events`로 발행되며, 소비자는 재전송에 대비해 이벤트 ID로 중복을 제거해야 합니다.
+사용자 존재 여부는 `user.profile.events`에서 로컬 DB로 동기화됩니다. 신규 DB에서 주제의 보존 구간을 재생하고도 기존 사용자의 이벤트가 없으면, 팔로우 등의 대상이 되기 전에 프로필 이벤트를 보충해야 합니다.
+
+트랜잭션에서 저장한 관계 이벤트는 D-V41-25에 따라 `social.relationship.events`로 전달합니다.
+
+- Outbox는 **at-least-once**로 전달하며, 같은 파티션 키 안에서 각 이벤트의 최초 발행 순서를 보장합니다.
+- 리스가 다른 워커로 넘어간 뒤 이전 워커의 Kafka 전송이 완료되면 같은 CloudEvent `id`의 중복이 이후 이벤트보다 늦게 도착할 수 있습니다.
+- 소비자는 CloudEvent `id`로 중복을 제거하고, 이벤트를 적용하기 전에 엔터티별 버전(또는 이에 준하는 순번)이 마지막으로 적용한 값보다 큰지 확인해야 합니다.
 
 ## 검증
 
