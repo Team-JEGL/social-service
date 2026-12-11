@@ -11,6 +11,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -41,6 +42,7 @@ class RelationshipIntegrationTest
         private val service: RelationshipService,
         private val knownUsers: KnownUsers,
         private val db: JdbcClient,
+        private val kafkaProperties: KafkaProperties,
         private val transactions: TransactionTemplate,
         private val mapper: ObjectMapper,
         @LocalServerPort private val port: Int,
@@ -320,7 +322,7 @@ class RelationshipIntegrationTest
             val expected = outboxByUser(other).map { it["id"].asString() }
             val sent = mutableListOf<String>()
             val kafka = mockKafka()
-            val relay = RelationshipOutboxRelay(db, kafka)
+            val relay = RelationshipOutboxRelay(db, kafka, kafkaProperties)
             Mockito.`when`(kafka.send(Mockito.any<ProducerRecord<String, String>>())).thenAnswer {
                 val record = it.getArgument<ProducerRecord<String, String>>(0)
                 if (record.key() == follow.relationshipId.toString()) {
