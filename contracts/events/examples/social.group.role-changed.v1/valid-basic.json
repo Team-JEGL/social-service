@@ -1,0 +1,34 @@
+{
+  "specversion": "1.0",
+  "id": "01a22161-fe80-7000-8000-0000000ee30a",
+  "source": "/social-service",
+  "type": "social.group.role-changed.v1",
+  "subject": "group/01a22161-fe80-7000-8000-00000000c001",
+  "time": "2026-11-30T08:00:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:team-jegl:contracts:social-service:event:social.group.role-changed.v1",
+  "partitionkey": "01a22161-fe80-7000-8000-00000000c001",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "correlationid": "01a22161-fe80-7000-8000-0000000ee30a",
+  "data": {
+    "groupId": "01a22161-fe80-7000-8000-00000000c001",
+    "userId": "01a22161-fe80-7000-8000-00000000a002",
+    "previousRole": "Q08_ROLE_B",
+    "newRole": "Q08_ROLE_C",
+    "changedBy": {
+      "principal": {
+        "type": "GROUP",
+        "id": "01a22161-fe80-7000-8000-00000000c001"
+      },
+      "executedBy": {
+        "type": "USER",
+        "id": "01a22161-fe80-7000-8000-00000000a001"
+      },
+      "authority": {
+        "groupId": "01a22161-fe80-7000-8000-00000000c001",
+        "role": "Q08_ROLE_A"
+      }
+    },
+    "changedAt": "2026-11-30T08:00:00Z"
+  }
+}

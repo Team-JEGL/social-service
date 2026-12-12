@@ -1,0 +1,36 @@
+{
+  "specversion": "1.0",
+  "id": "01a22161-fe80-7000-8000-0000000ee308",
+  "source": "/social-service",
+  "type": "social.group.member-joined.v1",
+  "subject": "group/01a22161-fe80-7000-8000-00000000c001",
+  "time": "2026-11-29T12:30:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:team-jegl:contracts:social-service:event:social.group.member-joined.v1",
+  "partitionkey": "01a22161-fe80-7000-8000-00000000c001",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "correlationid": "01a22161-fe80-7000-8000-0000000ee308",
+  "data": {
+    "groupId": "01a22161-fe80-7000-8000-00000000c001",
+    "userId": "01a22161-fe80-7000-8000-00000000a003",
+    "role": "Q08_ROLE_B",
+    "joinedVia": "JOIN_REQUEST",
+    "invitationId": null,
+    "joinRequestId": "01a22161-fe80-7000-8000-00000000e201",
+    "approvedBy": {
+      "principal": {
+        "type": "GROUP",
+        "id": "01a22161-fe80-7000-8000-00000000c001"
+      },
+      "executedBy": {
+        "type": "GROUP",
+        "id": "01a22161-fe80-7000-8000-00000000c001"
+      },
+      "authority": {
+        "groupId": "01a22161-fe80-7000-8000-00000000c001",
+        "role": "Q08_ROLE_A"
+      }
+    },
+    "joinedAt": "2026-11-29T12:30:00Z"
+  }
+}

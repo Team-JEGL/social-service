@@ -15,6 +15,7 @@ internal data class RelationshipEvent(
     val targetId: UUID,
     val at: Instant,
     val aggregateId: UUID,
+    val version: Long,
     val reason: String? = null,
     val previousState: String? = null,
     val causationId: UUID? = null,
@@ -24,6 +25,7 @@ internal data class RelationshipEvent(
     private val block = type == BLOCK_CREATED || type == BLOCK_DELETED
 
     init {
+        require(version > 0) { "Relationship event version must be positive" }
         val identifiers = listOfNotNull(aggregateId, actorId, targetId, causationId)
         require(identifiers.all { it.version() == 7 && it.variant() == 2 }) {
             "Relationship event IDs must be RFC 9562 UUIDv7"
@@ -49,6 +51,7 @@ internal data class RelationshipEvent(
 
     private fun payload(): Map<String, Any> =
         buildMap {
+            put("version", version)
             if (block) {
                 put("blockId", aggregateId.toString())
                 put("blockerId", actorId.toString())

@@ -1,6 +1,7 @@
 package com.github.teamjegl.social
 
 import com.github.teamjegl.common.core.UuidV7Generator
+import com.github.teamjegl.social.event.RelationshipEventContract
 import com.github.teamjegl.social.event.RelationshipOutbox.Companion.BLOCK_CREATED
 import com.github.teamjegl.social.event.RelationshipOutbox.Companion.FOLLOW_DELETED
 import com.github.teamjegl.social.event.RelationshipOutboxRelay
@@ -47,6 +48,8 @@ class RelationshipIntegrationTest
         private val mapper: ObjectMapper,
         @LocalServerPort private val port: Int,
     ) {
+        private val eventContract = RelationshipEventContract()
+
         @Test
         fun `public follows are immediate and reciprocal follows are mutual`() {
             val owner = user()
@@ -62,7 +65,15 @@ class RelationshipIntegrationTest
             assertThat(call("DELETE", "/following/$other", owner).statusCode()).isEqualTo(204)
             assertThat(json(call("GET", "/relationships/$other", owner))["mutual"].asBoolean()).isFalse()
             val recreated = call("PUT", "/following/$other", owner)
-            assertThat(json(recreated)["relationshipId"]).isEqualTo(json(first)["relationshipId"])
+            val relationshipId = json(first)["relationshipId"].asString()
+            assertThat(json(recreated)["relationshipId"].asString()).isEqualTo(relationshipId)
+            val events = outboxByUser(other).filter { it["partitionkey"].asString() == relationshipId }
+            assertThat(events.map { it["type"].asString() }).containsExactly(
+                "social.relationship.follow-created.v2",
+                "social.relationship.follow-deleted.v2",
+                "social.relationship.follow-created.v2",
+            )
+            assertThat(events.map { it.at("/data/version").asLong() }).containsExactly(1L, 2L, 3L)
         }
 
         @Test
@@ -204,7 +215,10 @@ class RelationshipIntegrationTest
                 assertThat(cancellation.get(15, TimeUnit.SECONDS).statusCode()).isEqualTo(204)
                 val approvalStatus = approval.get(15, TimeUnit.SECONDS).statusCode()
                 assertThat(approvalStatus).isIn(200, 404)
-                val event = outboxByUser(requester).last()
+                val events = outboxByUser(requester)
+                val expectedVersions = if (approvalStatus == 200) listOf(1L, 2L, 3L) else listOf(1L, 2L)
+                assertThat(events.map { it.at("/data/version").asLong() }).containsExactlyElementsOf(expectedVersions)
+                val event = events.last()
                 val reason = if (approvalStatus == 200) "UNFOLLOWED" else "REQUEST_CANCELLED"
                 assertThat(event["data"]["reason"].asString()).isEqualTo(reason)
                 assertThat(service.status(requester, target).outgoing).isEqualTo("NONE")
@@ -296,6 +310,55 @@ class RelationshipIntegrationTest
         }
 
         @Test
+        fun `concurrent follow toggles keep relationship versions gapless in outbox order`() {
+            val owner = user()
+            val other = user()
+            val rounds = 20
+            val start = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(4)
+            try {
+                val calls =
+                    List(rounds) { round ->
+                        Callable {
+                            start.await()
+                            if (round % 2 == 0) service.follow(owner, other) else service.unfollow(owner, other)
+                        }
+                    }
+                val futures = calls.map(pool::submit)
+                start.countDown()
+                futures.forEach { it.get(30, TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+
+            val events = outboxByUser(other)
+            assertThat(events).isNotEmpty()
+            assertThat(events.map { it["partitionkey"].asString() }.distinct()).hasSize(1)
+            assertThat(events.map { it.at("/data/version").asLong() })
+                .containsExactlyElementsOf((1L..events.size.toLong()).toList())
+        }
+
+        @Test
+        fun `block versions are retained per block ID and a new block has a new identity`() {
+            val owner = user()
+            val other = user()
+            val first = service.block(owner, other)
+            transactions.executeWithoutResult {
+                service.unblock(owner, other)
+                it.setRollbackOnly()
+            }
+            service.unblock(owner, other)
+            service.unblock(owner, other)
+            val next = service.block(owner, other)
+
+            assertThat(next.blockId).isNotEqualTo(first.blockId)
+            val events = outboxByUser(other)
+            assertThat(events.map { it["partitionkey"].asString() })
+                .containsExactly(first.blockId.toString(), first.blockId.toString(), next.blockId.toString())
+            assertThat(events.map { it.at("/data/version").asLong() }).containsExactly(1L, 2L, 1L)
+        }
+
+        @Test
         fun `block deletion events preserve both states and share block causation`() {
             val owner = user()
             val other = user()
@@ -369,7 +432,11 @@ class RelationshipIntegrationTest
                 ).param("user", "%$user%")
                 .query(String::class.java)
                 .list()
-                .map(mapper::readTree)
+                .map { row ->
+                    val payload = requireNotNull(row)
+                    assertThat(eventContract.errors(payload)).describedAs(payload).isEmpty()
+                    mapper.readTree(payload)
+                }
 
         private fun id(): UUID = ids.next()
 
