@@ -401,7 +401,7 @@ class RelationshipIntegrationTest
                     ORDER BY sequence_number
                     """.trimIndent(),
                 ).param("user", "%$user%")
-                .query(String::class.java)
+                .query { row, _ -> requireNotNull(row.getString("payload")) }
                 .list()
                 .map { payload ->
                     assertThat(eventContract.errors(payload)).describedAs(payload).isEmpty()
