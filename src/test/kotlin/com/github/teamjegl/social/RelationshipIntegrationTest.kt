@@ -7,6 +7,7 @@ import com.github.teamjegl.social.event.RelationshipOutbox.Companion.FOLLOW_DELE
 import com.github.teamjegl.social.event.RelationshipOutboxRelay
 import com.github.teamjegl.social.profile.KnownUsers
 import com.github.teamjegl.social.relationship.RelationshipService
+import com.github.teamjegl.social.web.InternalLookupOpenApiContract
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
@@ -30,6 +31,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
@@ -50,6 +52,7 @@ class RelationshipIntegrationTest
         @LocalServerPort private val port: Int,
     ) {
         private val eventContract = RelationshipEventContract()
+        private val lookupContract = InternalLookupOpenApiContract()
 
         @Test
         fun `public follows are immediate and reciprocal follows are mutual`() {
@@ -450,8 +453,11 @@ class RelationshipIntegrationTest
                 val outboxBefore = outboxCount()
 
                 for (clientId in listOf("svc-content", "svc-activity")) {
-                    val response = lookup(lookupBody(viewer, authors), serviceToken(clientId))
+                    val requestBody = lookupBody(viewer, authors)
+                    assertThat(lookupContract.requestErrors(requestBody)).isEmpty()
+                    val response = lookup(requestBody, serviceToken(clientId))
                     assertThat(response.statusCode()).isEqualTo(200)
+                    assertThat(lookupContract.responseErrors(response.body())).isEmpty()
                     val items = json(response)["items"]
                     assertThat(items.size()).isEqualTo(authors.size)
                     assertThat((0 until items.size()).map { items[it]["authorId"].asString() })
@@ -466,8 +472,10 @@ class RelationshipIntegrationTest
 
                 val unknownViewer = id()
                 val unknownBody = lookupBody(unknownViewer, listOf(activeFollowee, unknownAuthor))
+                assertThat(lookupContract.requestErrors(unknownBody)).isEmpty()
                 val unknownResponse = lookup(unknownBody, serviceToken("svc-content"))
                 assertThat(unknownResponse.statusCode()).isEqualTo(200)
+                assertThat(lookupContract.responseErrors(unknownResponse.body())).isEmpty()
                 val unknownItems = json(unknownResponse)["items"]
                 assertThat(unknownItems.all { !it["following"].asBoolean() && !it["blocked"].asBoolean() }).isTrue()
                 assertThat(outboxCount()).isEqualTo(outboxBefore)
@@ -552,25 +560,48 @@ class RelationshipIntegrationTest
             }
 
             @Test
-            fun `lookup rejects missing token, invalid audience, insufficient scope, user tokens, and other clients`() {
+            fun `lookup rejects missing, non-Bearer, and invalid tokens with RFC 6750 challenges`() {
+                val body = lookupBody(user(), listOf(user()))
+
+                for (authHeader in listOf(null, "Basic dGVzdDp0ZXN0")) {
+                    val response = lookupWithHeader(body, authHeader)
+                    assertThat(response.statusCode()).isEqualTo(401)
+                    assertThat(lookupContract.problemErrors(response.body())).isEmpty()
+                    assertThat(json(response)["code"].asString()).isEqualTo("AUTH_UNAUTHENTICATED")
+                    assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer")
+                }
+
+                val now = Instant.now().epochSecond
+                val invalidTokens =
+                    listOf(
+                        serviceToken("svc-content", claims = mapOf("aud" to listOf("user-service"))),
+                        serviceToken("svc-content", claims = mapOf("iss" to "https://wrong.issuer.test")),
+                        serviceToken("svc-content", claims = mapOf("iat" to now - 700, "exp" to now - 120)),
+                        MockIssuer.token(
+                            "svc-content",
+                            "social.relationship.internal:read",
+                            user = false,
+                            wrongSignature = true,
+                        ),
+                    )
+                for (badToken in invalidTokens) {
+                    val invalidResponse = lookup(body, badToken)
+                    assertThat(invalidResponse.statusCode()).isEqualTo(401)
+                    assertThat(lookupContract.problemErrors(invalidResponse.body())).isEmpty()
+                    assertThat(json(invalidResponse)["code"].asString()).isEqualTo("AUTH_UNAUTHENTICATED")
+                    assertThat(invalidResponse.headers().firstValue("WWW-Authenticate"))
+                        .contains("""Bearer error="invalid_token"""")
+                }
+            }
+
+            @Test
+            fun `lookup rejects insufficient scope, user tokens, and disallowed clients`() {
                 val viewer = user()
-                val author = user()
-                val body = lookupBody(viewer, listOf(author))
-
-                val unauthenticated = lookup(body, token = null)
-                assertThat(unauthenticated.statusCode()).isEqualTo(401)
-                assertThat(json(unauthenticated)["code"].asString()).isEqualTo("AUTH_UNAUTHENTICATED")
-                assertThat(unauthenticated.headers().firstValue("WWW-Authenticate")).contains("Bearer")
-
-                val wrongAudToken = serviceToken("svc-content", claims = mapOf("aud" to listOf("user-service")))
-                val wrongAud = lookup(body, wrongAudToken)
-                assertThat(wrongAud.statusCode()).isEqualTo(401)
-                assertThat(json(wrongAud)["code"].asString()).isEqualTo("AUTH_UNAUTHENTICATED")
-                assertThat(wrongAud.headers().firstValue("WWW-Authenticate"))
-                    .contains("""Bearer error="invalid_token"""")
+                val body = lookupBody(viewer, listOf(user()))
 
                 val missingScope = lookup(body, serviceToken("svc-content", scope = "social.relationship:read"))
                 assertThat(missingScope.statusCode()).isEqualTo(403)
+                assertThat(lookupContract.problemErrors(missingScope.body())).isEmpty()
                 assertThat(json(missingScope)["code"].asString()).isEqualTo("AUTH_INSUFFICIENT_SCOPE")
                 assertThat(missingScope.headers().firstValue("WWW-Authenticate"))
                     .contains("""Bearer error="insufficient_scope", scope="social.relationship.internal:read"""")
@@ -578,22 +609,22 @@ class RelationshipIntegrationTest
                 val userTokenWrongScope = MockIssuer.token(viewer.toString(), "social.relationship:read", user = true)
                 val userWrongScope = lookup(body, userTokenWrongScope)
                 assertThat(userWrongScope.statusCode()).isEqualTo(403)
+                assertThat(lookupContract.problemErrors(userWrongScope.body())).isEmpty()
                 assertThat(json(userWrongScope)["code"].asString()).isEqualTo("AUTH_INSUFFICIENT_SCOPE")
 
-                val userWithInternalScope =
-                    lookup(body, MockIssuer.token(viewer.toString(), "social.relationship.internal:read", user = true))
-                assertThat(userWithInternalScope.statusCode()).isEqualTo(403)
-                assertThat(json(userWithInternalScope)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
-                assertThat(userWithInternalScope.headers().firstValue("WWW-Authenticate")).isEmpty()
-
-                val otherClient = lookup(body, serviceToken("svc-user"))
-                assertThat(otherClient.statusCode()).isEqualTo(403)
-                assertThat(json(otherClient)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
-
-                val hybridToken = serviceToken("svc-content", claims = mapOf("roles" to listOf("USER")))
-                val serviceWithUserClaims = lookup(body, hybridToken)
-                assertThat(serviceWithUserClaims.statusCode()).isEqualTo(403)
-                assertThat(json(serviceWithUserClaims)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
+                val forbiddenTokens =
+                    listOf(
+                        MockIssuer.token(viewer.toString(), "social.relationship.internal:read", user = true),
+                        serviceToken("svc-user"),
+                        serviceToken("svc-content", claims = mapOf("roles" to listOf("USER"))),
+                    )
+                for (token in forbiddenTokens) {
+                    val response = lookup(body, token)
+                    assertThat(response.statusCode()).isEqualTo(403)
+                    assertThat(lookupContract.problemErrors(response.body())).isEmpty()
+                    assertThat(json(response)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
+                    assertThat(response.headers().firstValue("WWW-Authenticate")).isEmpty()
+                }
             }
 
             @Test
@@ -617,6 +648,7 @@ class RelationshipIntegrationTest
                 for (payload in invalidBodies) {
                     val response = lookup(payload, token)
                     assertThat(response.statusCode()).describedAs(payload).isEqualTo(400)
+                    assertThat(lookupContract.problemErrors(response.body())).describedAs(payload).isEmpty()
                     assertThat(json(response)["code"].asString()).describedAs(payload).isEqualTo("VALIDATION_FAILED")
                 }
             }
@@ -638,13 +670,18 @@ class RelationshipIntegrationTest
             private fun lookup(
                 body: String,
                 token: String?,
+            ): HttpResponse<String> = lookupWithHeader(body, token?.let { "Bearer $it" })
+
+            private fun lookupWithHeader(
+                body: String,
+                authorization: String?,
             ): HttpResponse<String> {
                 val request =
                     HttpRequest
                         .newBuilder(URI("http://127.0.0.1:$port/api/v1/internal/relationships/lookup"))
                         .timeout(Duration.ofSeconds(10))
                         .header("Content-Type", "application/json")
-                token?.let { request.header("Authorization", "Bearer $it") }
+                authorization?.let { request.header("Authorization", it) }
                 return client.send(
                     request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                     HttpResponse.BodyHandlers.ofString(),

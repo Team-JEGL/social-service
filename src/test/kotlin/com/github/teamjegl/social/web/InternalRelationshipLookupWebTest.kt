@@ -3,6 +3,8 @@ package com.github.teamjegl.social.web
 import com.github.teamjegl.common.core.UuidV7Generator
 import com.github.teamjegl.social.relationship.MAX_LOOKUP_AUTHORS
 import com.github.teamjegl.social.relationship.RelationshipFailure
+import com.github.teamjegl.social.relationship.RelationshipLookupItem
+import com.github.teamjegl.social.relationship.RelationshipLookupResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -14,6 +16,33 @@ class InternalRelationshipLookupWebTest {
     private val mapper = ObjectMapper()
     private val ids = UuidV7Generator()
     private val security = SocialSecurity(SocialSecurityProperties(issuer = "https://auth.example.test"))
+    private val openApi = InternalLookupOpenApiContract()
+
+    @Test
+    fun `OpenAPI lookup operation schema matches examples, serialized DTOs, and rejects invalid payloads`() {
+        assertThat(openApi.operation.path("operationId").asText()).isEqualTo("lookupRelationshipsInternal")
+        assertThat(openApi.requestErrors(openApi.exampleRequest())).isEmpty()
+        assertThat(openApi.responseErrors(openApi.exampleResponse())).isEmpty()
+
+        val parsedExample = parseLookupRequest(mapper.readTree(openApi.exampleRequest()))
+        assertThat(parsedExample.authorIds).hasSize(3)
+
+        val serializedResponse =
+            mapper.writeValueAsString(
+                RelationshipLookupResponse(
+                    listOf(
+                        RelationshipLookupItem(ids.next(), following = true, blocked = false),
+                        RelationshipLookupItem(ids.next(), following = false, blocked = true),
+                    ),
+                ),
+            )
+        assertThat(openApi.responseErrors(serializedResponse)).isEmpty()
+        val extraResponse = """{"items":[{"authorId":"${ids.next()}","following":true,"blocked":false,"extra":1}]}"""
+        assertThat(openApi.responseErrors(extraResponse)).isNotEmpty()
+        assertThat(openApi.requestErrors("""{"viewerId":"${ids.next()}","authorIds":[]}""")).isNotEmpty()
+        assertThat(openApi.requestErrors("""{"viewerId":"${ids.next()}","authorIds":["${ids.next()}"],"extra":1}"""))
+            .isNotEmpty()
+    }
 
     @Test
     fun `parseLookupRequest accepts valid payload and rejects malformed inputs`() {

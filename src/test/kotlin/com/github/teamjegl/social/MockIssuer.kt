@@ -15,6 +15,7 @@ import java.util.UUID
 
 object MockIssuer {
     private val key = RSAKeyGenerator(2048).keyID("test-key").generate()
+    private val otherKey = RSAKeyGenerator(2048).keyID("test-key").generate()
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/jwks") { exchange ->
@@ -35,6 +36,7 @@ object MockIssuer {
         user: Boolean = true,
         overrides: Map<String, Any> = emptyMap(),
         kid: String = key.keyID,
+        wrongSignature: Boolean = false,
     ): String {
         val now = Instant.now().epochSecond
         val claims =
@@ -61,6 +63,7 @@ object MockIssuer {
                 .keyID(kid)
                 .type(JOSEObjectType("at+jwt"))
                 .build()
-        return JWSObject(header, Payload(claims)).apply { sign(RSASSASigner(key)) }.serialize()
+        val signingKey = if (wrongSignature) otherKey else key
+        return JWSObject(header, Payload(claims)).apply { sign(RSASSASigner(signingKey)) }.serialize()
     }
 }
