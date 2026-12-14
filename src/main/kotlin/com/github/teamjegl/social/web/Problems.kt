@@ -7,9 +7,14 @@ import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import org.springframework.beans.TypeMismatchException
 import org.springframework.core.annotation.Order
+import org.springframework.dao.DataAccessResourceFailureException
+import org.springframework.dao.QueryTimeoutException
+import org.springframework.dao.TransientDataAccessResourceException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.transaction.CannotCreateTransactionException
+import org.springframework.transaction.TransactionTimedOutException
 import org.springframework.web.ErrorResponse
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -44,6 +49,15 @@ class Problems(
                     failure.headers.forEach { name, values -> values.forEach { response.addHeader(name, it) } }
                     val status = failure.statusCode.value()
                     Problem(status, requestCodes[status] ?: "REQUEST_REJECTED")
+                }
+
+                is CannotCreateTransactionException,
+                is TransactionTimedOutException,
+                is DataAccessResourceFailureException,
+                is TransientDataAccessResourceException,
+                is QueryTimeoutException,
+                -> {
+                    Problem(HttpStatus.SERVICE_UNAVAILABLE.value(), "SERVICE_UNAVAILABLE")
                 }
 
                 else -> {

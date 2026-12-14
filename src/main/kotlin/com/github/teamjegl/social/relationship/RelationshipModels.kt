@@ -26,6 +26,34 @@ data class RelationshipStatus(
     val muting: Boolean,
 )
 
+const val MAX_LOOKUP_AUTHORS = 100
+
+data class RelationshipLookupRequest(
+    val viewerId: UUID,
+    val authorIds: List<UUID>,
+) {
+    init {
+        if (authorIds.size !in 1..MAX_LOOKUP_AUTHORS || authorIds.toSet().size != authorIds.size) {
+            throw RelationshipFailure(400, "VALIDATION_FAILED")
+        }
+    }
+}
+
+data class RelationshipLookupItem(
+    val authorId: UUID,
+    val following: Boolean,
+    val blocked: Boolean,
+)
+
+data class RelationshipLookupResponse(
+    val items: List<RelationshipLookupItem>,
+)
+
+data class RelationshipLookupHits(
+    val following: Set<UUID>,
+    val blocked: Set<UUID>,
+)
+
 data class RelationshipPage<T>(
     val items: List<T>,
     val nextCursor: String?,
