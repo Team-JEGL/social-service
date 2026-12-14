@@ -1,0 +1,101 @@
+package com.github.teamjegl.social.web
+
+import com.github.teamjegl.common.core.UuidV7Generator
+import com.github.teamjegl.social.relationship.MAX_LOOKUP_AUTHORS
+import com.github.teamjegl.social.relationship.RelationshipFailure
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.springframework.security.oauth2.jwt.Jwt
+import tools.jackson.databind.ObjectMapper
+import java.time.Instant
+
+class InternalRelationshipLookupWebTest {
+    private val mapper = ObjectMapper()
+    private val ids = UuidV7Generator()
+    private val security = SocialSecurity(SocialSecurityProperties(issuer = "https://auth.example.test"))
+
+    @Test
+    fun `parseLookupRequest accepts valid payload and rejects malformed inputs`() {
+        val viewer = ids.next()
+        val first = ids.next()
+        val second = ids.next()
+
+        val parsed = parseLookupRequest(mapper.readTree("""{"viewerId":"$viewer","authorIds":["$first","$second"]}"""))
+        assertThat(parsed.viewerId).isEqualTo(viewer)
+        assertThat(parsed.authorIds).containsExactly(first, second)
+
+        val hundred = List(MAX_LOOKUP_AUTHORS) { "\"${ids.next()}\"" }.joinToString(",")
+        assertThat(parseLookupRequest(mapper.readTree("""{"viewerId":"$viewer","authorIds":[$hundred]}""")).authorIds)
+            .hasSize(MAX_LOOKUP_AUTHORS)
+
+        val overLimit = List(MAX_LOOKUP_AUTHORS + 1) { "\"${ids.next()}\"" }.joinToString(",")
+        val invalidPayloads =
+            listOf(
+                "[]",
+                "null",
+                "{}",
+                """{"viewerId":"$viewer"}""",
+                """{"authorIds":["$first"]}""",
+                """{"viewerId":"$viewer","authorIds":["$first"],"extra":true}""",
+                """{"viewerId":null,"authorIds":["$first"]}""",
+                """{"viewerId":123,"authorIds":["$first"]}""",
+                """{"viewerId":"$viewer","authorIds":null}""",
+                """{"viewerId":"$viewer","authorIds":"$first"}""",
+                """{"viewerId":"$viewer","authorIds":[]}""",
+                """{"viewerId":"$viewer","authorIds":[$overLimit]}""",
+                """{"viewerId":"$viewer","authorIds":[123]}""",
+                """{"viewerId":"$viewer","authorIds":[null]}""",
+                """{"viewerId":"$viewer","authorIds":["$first","$first"]}""",
+                """{"viewerId":"550e8400-e29b-41d4-a716-446655440000","authorIds":["$first"]}""",
+                """{"viewerId":"$viewer","authorIds":["${first.toString().uppercase()}"]}""",
+                """{"viewerId":"not-a-uuid","authorIds":["$first"]}""",
+            )
+        for (payload in invalidPayloads) {
+            assertThatThrownBy { parseLookupRequest(mapper.readTree(payload)) }
+                .describedAs(payload)
+                .isInstanceOf(RelationshipFailure::class.java)
+                .extracting("status", "code")
+                .containsExactly(400, "VALIDATION_FAILED")
+        }
+    }
+
+    @Test
+    fun `internalLookupToken accepts only allowed client_credentials service tokens`() {
+        assertThat(security.internalLookupToken(jwt("svc-content", "svc-content"))).isTrue()
+        assertThat(security.internalLookupToken(jwt("svc-activity", "svc-activity"))).isTrue()
+
+        assertThat(security.internalLookupToken(jwt("svc-user", "svc-user"))).isFalse()
+        assertThat(security.internalLookupToken(jwt("svc-ai-agent", "svc-ai-agent"))).isFalse()
+        assertThat(security.internalLookupToken(jwt("web-bff", "web-bff"))).isFalse()
+        assertThat(security.internalLookupToken(jwt("svc-activity", "svc-content"))).isFalse()
+        assertThat(security.internalLookupToken(jwt(ids.next().toString(), "svc-content"))).isFalse()
+
+        for (claim in listOf("roles", "auth_time", "amr", "sid", "acr")) {
+            val extra = mapOf(claim to "present")
+            assertThat(security.internalLookupToken(jwt("svc-content", "svc-content", extra)))
+                .describedAs("forbidden claim $claim")
+                .isFalse()
+        }
+    }
+
+    private fun jwt(
+        subject: String,
+        clientId: String,
+        extraClaims: Map<String, Any> = emptyMap(),
+    ): Jwt {
+        val now = Instant.now()
+        val builder =
+            Jwt
+                .withTokenValue("token")
+                .header("alg", "RS256")
+                .header("kid", "test-key")
+                .subject(subject)
+                .claim("client_id", clientId)
+                .claim("scope", "social.relationship.internal:read")
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(300))
+        extraClaims.forEach { (key, value) -> builder.claim(key, value) }
+        return builder.build()
+    }
+}

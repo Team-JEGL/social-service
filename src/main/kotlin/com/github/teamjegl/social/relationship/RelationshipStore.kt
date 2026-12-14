@@ -209,6 +209,39 @@ class RelationshipStore(
         return request.page(rows) { PagePosition(it.createdAt, it.mutedUserId) }
     }
 
+    fun lookup(
+        viewerId: UUID,
+        authorIds: List<UUID>,
+    ): RelationshipLookupHits {
+        if (authorIds.isEmpty()) return RelationshipLookupHits(emptySet(), emptySet())
+        val rows =
+            jdbc
+                .sql(
+                    """
+                    SELECT followee_id AS author_id, 'FOLLOW' AS kind
+                    FROM follow_relationship
+                    WHERE follower_id = :viewerId AND followee_id IN (:authorIds) AND state = 'ACTIVE'
+                    UNION ALL
+                    SELECT blocked_id AS author_id, 'BLOCK' AS kind
+                    FROM relationship_block
+                    WHERE blocker_id = :viewerId AND blocked_id IN (:authorIds)
+                    UNION ALL
+                    SELECT blocker_id AS author_id, 'BLOCK' AS kind
+                    FROM relationship_block
+                    WHERE blocked_id = :viewerId AND blocker_id IN (:authorIds)
+                    """.trimIndent(),
+                ).param("viewerId", viewerId)
+                .param("authorIds", authorIds)
+                .query { row, _ -> row.uuid("author_id") to (row.getString("kind") == "FOLLOW") }
+                .list()
+        val following = HashSet<UUID>()
+        val blocked = HashSet<UUID>()
+        for ((authorId, isFollow) in rows) {
+            if (isFollow) following += authorId else blocked += authorId
+        }
+        return RelationshipLookupHits(following, blocked)
+    }
+
     private fun window(
         time: String,
         id: String,

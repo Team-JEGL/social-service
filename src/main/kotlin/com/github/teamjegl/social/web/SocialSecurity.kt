@@ -69,12 +69,23 @@ class SocialSecurity(
                 it
                     .requestMatchers("/api/v1/me/**")
                     .access(access("social.relationship:write", ::userToken))
+                it
+                    .requestMatchers(HttpMethod.POST, "/api/v1/internal/relationships/lookup")
+                    .access(access(INTERNAL_LOOKUP_SCOPE, ::internalLookupToken))
                 it.anyRequest().denyAll()
             }.oauth2ResourceServer {
                 it.jwt { }
                 it.authenticationEntryPoint { request, response, _ ->
+                    val auth = request.getHeader("Authorization")
                     val challenge =
-                        if (request.getHeader("Authorization") == null) "Bearer" else "Bearer error=\"invalid_token\""
+                        if (auth == null ||
+                            !auth.startsWith(BEARER_PREFIX, ignoreCase = true) ||
+                            auth.substring(BEARER_PREFIX.length).isBlank()
+                        ) {
+                            "Bearer"
+                        } else {
+                            "Bearer error=\"invalid_token\""
+                        }
                     response.setHeader("WWW-Authenticate", challenge)
                     problems.write(request, response, 401, "AUTH_UNAUTHENTICATED")
                 }
@@ -111,6 +122,14 @@ class SocialSecurity(
         isUuid7(jwt.subject) && jwt.subject != jwt.getClaimAsString("client_id") &&
             userClaims.all(jwt.claims::containsKey)
 
+    internal fun internalLookupToken(jwt: Jwt): Boolean {
+        val clientId = jwt.getClaimAsString("client_id")
+        return clientId != null &&
+            jwt.subject == clientId &&
+            forbiddenServiceClaims.none(jwt.claims::containsKey) &&
+            clientId in allowedInternalLookupClients
+    }
+
     private fun validateClaims(jwt: Jwt): OAuth2TokenValidatorResult {
         val raw = SignedJWT.parse(jwt.tokenValue).payload.toJSONObject()
         val valid =
@@ -139,6 +158,10 @@ class SocialSecurity(
     ) = (get(name) as? String)?.let { it.isNotBlank() && it.length <= max } == true
 
     private companion object {
+        const val BEARER_PREFIX = "Bearer "
+        const val INTERNAL_LOOKUP_SCOPE = "social.relationship.internal:read"
         val userClaims = setOf("roles", "auth_time", "amr", "sid")
+        val forbiddenServiceClaims = userClaims + "acr"
+        val allowedInternalLookupClients = setOf("svc-content", "svc-activity")
     }
 }

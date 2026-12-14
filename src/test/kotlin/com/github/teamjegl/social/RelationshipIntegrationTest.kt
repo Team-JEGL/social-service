@@ -9,6 +9,7 @@ import com.github.teamjegl.social.profile.KnownUsers
 import com.github.teamjegl.social.relationship.RelationshipService
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
@@ -413,6 +414,248 @@ class RelationshipIntegrationTest
                 .update()
             repeat(expected.size) { relay.publish() }
             assertThat(sent).containsExactly(expected.first(), expected.first(), expected.last())
+        }
+
+        @Nested
+        inner class InternalRelationshipLookupIntegrationTest {
+            @Test
+            fun `lookup returns active follows, ignores pending reverse and mutes, and allows both clients`() {
+                val viewer = user()
+                val activeFollowee = user()
+                val pendingFollowee = user()
+                val reverseFollower = user()
+                val unfollowed = user()
+                val muted = user()
+                val unknownAuthor = id()
+
+                service.follow(viewer, activeFollowee)
+                call("PATCH", "/social-settings", pendingFollowee, """{"followApproval":"PRIVATE"}""")
+                service.follow(viewer, pendingFollowee)
+                service.follow(reverseFollower, viewer)
+                service.follow(viewer, unfollowed)
+                service.unfollow(viewer, unfollowed)
+                service.mute(viewer, muted)
+                service.mute(muted, viewer)
+
+                val authors =
+                    listOf(
+                        unknownAuthor,
+                        activeFollowee,
+                        viewer,
+                        pendingFollowee,
+                        reverseFollower,
+                        unfollowed,
+                        muted,
+                    )
+                val outboxBefore = outboxCount()
+
+                for (clientId in listOf("svc-content", "svc-activity")) {
+                    val response = lookup(lookupBody(viewer, authors), serviceToken(clientId))
+                    assertThat(response.statusCode()).isEqualTo(200)
+                    val items = json(response)["items"]
+                    assertThat(items.size()).isEqualTo(authors.size)
+                    assertThat((0 until items.size()).map { items[it]["authorId"].asString() })
+                        .containsExactlyElementsOf(authors.map(UUID::toString))
+                    for ((index, author) in authors.withIndex()) {
+                        val item = items[index]
+                        assertThat(item.size()).isEqualTo(3)
+                        assertThat(item["following"].asBoolean()).isEqualTo(author == activeFollowee)
+                        assertThat(item["blocked"].asBoolean()).isFalse()
+                    }
+                }
+
+                val unknownViewer = id()
+                val unknownBody = lookupBody(unknownViewer, listOf(activeFollowee, unknownAuthor))
+                val unknownResponse = lookup(unknownBody, serviceToken("svc-content"))
+                assertThat(unknownResponse.statusCode()).isEqualTo(200)
+                val unknownItems = json(unknownResponse)["items"]
+                assertThat(unknownItems.all { !it["following"].asBoolean() && !it["blocked"].asBoolean() }).isTrue()
+                assertThat(outboxCount()).isEqualTo(outboxBefore)
+            }
+
+            @Test
+            fun `lookup treats either block direction identically and reflects unblock then reblock`() {
+                val viewer = user()
+                val blockedByViewer = user()
+                val blockedViewer = user()
+                val reblocked = user()
+
+                service.follow(viewer, blockedViewer)
+                service.block(blockedViewer, viewer)
+                service.block(viewer, blockedByViewer)
+                service.block(viewer, reblocked)
+
+                val initial =
+                    lookup(
+                        lookupBody(viewer, listOf(blockedByViewer, blockedViewer, reblocked)),
+                        serviceToken("svc-content"),
+                    )
+                assertThat(initial.statusCode()).isEqualTo(200)
+                val initialItems = json(initial)["items"]
+                for (index in 0 until 3) {
+                    assertThat(initialItems[index].size()).isEqualTo(3)
+                    assertThat(initialItems[index]["following"].asBoolean()).isFalse()
+                    assertThat(initialItems[index]["blocked"].asBoolean()).isTrue()
+                }
+
+                service.unblock(viewer, reblocked)
+                val unblocked = lookup(lookupBody(viewer, listOf(reblocked)), serviceToken("svc-activity"))
+                assertThat(unblocked.statusCode()).isEqualTo(200)
+                assertThat(json(unblocked)["items"][0]["blocked"].asBoolean()).isFalse()
+                assertThat(json(unblocked)["items"][0]["following"].asBoolean()).isFalse()
+
+                service.block(viewer, reblocked)
+                val reblockedSame = lookup(lookupBody(viewer, listOf(reblocked)), serviceToken("svc-content"))
+                assertThat(reblockedSame.statusCode()).isEqualTo(200)
+                assertThat(json(reblockedSame)["items"][0]["blocked"].asBoolean()).isTrue()
+
+                service.unblock(viewer, reblocked)
+                service.block(reblocked, viewer)
+                val reblockedReverse = lookup(lookupBody(viewer, listOf(reblocked)), serviceToken("svc-activity"))
+                assertThat(reblockedReverse.statusCode()).isEqualTo(200)
+                assertThat(json(reblockedReverse)["items"][0]["blocked"].asBoolean()).isTrue()
+                assertThat(json(reblockedReverse)["items"][0]["following"].asBoolean()).isFalse()
+            }
+
+            @Test
+            fun `lookup handles 100 authors in request order and lookup indexes exist`() {
+                val viewer = user()
+                val followed = user()
+                val forwardBlocked = user()
+                val reverseBlocked = user()
+                service.follow(viewer, followed)
+                service.block(viewer, forwardBlocked)
+                service.block(reverseBlocked, viewer)
+
+                val authors = listOf(followed, forwardBlocked, reverseBlocked, viewer) + List(96) { id() }
+                val response = lookup(lookupBody(viewer, authors), serviceToken("svc-content"))
+                assertThat(response.statusCode()).isEqualTo(200)
+                val items = json(response)["items"]
+                assertThat(items.size()).isEqualTo(100)
+                assertThat((0 until items.size()).map { items[it]["authorId"].asString() })
+                    .containsExactlyElementsOf(authors.map(UUID::toString))
+                assertThat(items[0]["following"].asBoolean()).isTrue()
+                assertThat(items[0]["blocked"].asBoolean()).isFalse()
+                assertThat(items[1]["following"].asBoolean()).isFalse()
+                assertThat(items[1]["blocked"].asBoolean()).isTrue()
+                assertThat(items[2]["following"].asBoolean()).isFalse()
+                assertThat(items[2]["blocked"].asBoolean()).isTrue()
+                assertThat(items[3]["following"].asBoolean()).isFalse()
+                assertThat(items[3]["blocked"].asBoolean()).isFalse()
+
+                val indexes =
+                    db
+                        .sql("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
+                        .query(String::class.java)
+                        .list()
+                assertThat(indexes).contains("follow_active_lookup", "block_reverse_lookup")
+            }
+
+            @Test
+            fun `lookup rejects missing token, invalid audience, insufficient scope, user tokens, and other clients`() {
+                val viewer = user()
+                val author = user()
+                val body = lookupBody(viewer, listOf(author))
+
+                val unauthenticated = lookup(body, token = null)
+                assertThat(unauthenticated.statusCode()).isEqualTo(401)
+                assertThat(json(unauthenticated)["code"].asString()).isEqualTo("AUTH_UNAUTHENTICATED")
+                assertThat(unauthenticated.headers().firstValue("WWW-Authenticate")).contains("Bearer")
+
+                val wrongAudToken = serviceToken("svc-content", claims = mapOf("aud" to listOf("user-service")))
+                val wrongAud = lookup(body, wrongAudToken)
+                assertThat(wrongAud.statusCode()).isEqualTo(401)
+                assertThat(json(wrongAud)["code"].asString()).isEqualTo("AUTH_UNAUTHENTICATED")
+                assertThat(wrongAud.headers().firstValue("WWW-Authenticate"))
+                    .contains("""Bearer error="invalid_token"""")
+
+                val missingScope = lookup(body, serviceToken("svc-content", scope = "social.relationship:read"))
+                assertThat(missingScope.statusCode()).isEqualTo(403)
+                assertThat(json(missingScope)["code"].asString()).isEqualTo("AUTH_INSUFFICIENT_SCOPE")
+                assertThat(missingScope.headers().firstValue("WWW-Authenticate"))
+                    .contains("""Bearer error="insufficient_scope", scope="social.relationship.internal:read"""")
+
+                val userTokenWrongScope = MockIssuer.token(viewer.toString(), "social.relationship:read", user = true)
+                val userWrongScope = lookup(body, userTokenWrongScope)
+                assertThat(userWrongScope.statusCode()).isEqualTo(403)
+                assertThat(json(userWrongScope)["code"].asString()).isEqualTo("AUTH_INSUFFICIENT_SCOPE")
+
+                val userWithInternalScope =
+                    lookup(body, MockIssuer.token(viewer.toString(), "social.relationship.internal:read", user = true))
+                assertThat(userWithInternalScope.statusCode()).isEqualTo(403)
+                assertThat(json(userWithInternalScope)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
+                assertThat(userWithInternalScope.headers().firstValue("WWW-Authenticate")).isEmpty()
+
+                val otherClient = lookup(body, serviceToken("svc-user"))
+                assertThat(otherClient.statusCode()).isEqualTo(403)
+                assertThat(json(otherClient)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
+
+                val hybridToken = serviceToken("svc-content", claims = mapOf("roles" to listOf("USER")))
+                val serviceWithUserClaims = lookup(body, hybridToken)
+                assertThat(serviceWithUserClaims.statusCode()).isEqualTo(403)
+                assertThat(json(serviceWithUserClaims)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
+            }
+
+            @Test
+            fun `lookup validates batch limit, duplicates, UUID format, and unknown fields`() {
+                val viewer = user()
+                val author = user()
+                val token = serviceToken("svc-content")
+                val overLimit = lookupBody(viewer, List(101) { id() })
+                val invalidBodies =
+                    listOf(
+                        lookupBody(viewer, emptyList()),
+                        overLimit,
+                        """{"viewerId":"$viewer","authorIds":["$author","$author"]}""",
+                        """{"viewerId":"not-a-uuid","authorIds":["$author"]}""",
+                        """{"viewerId":"$viewer","authorIds":["550e8400-e29b-41d4-a716-446655440000"]}""",
+                        """{"viewerId":"$viewer","authorIds":["$author"],"extra":true}""",
+                        """{"viewerId":"$viewer"}""",
+                        "{invalid-json",
+                    )
+
+                for (payload in invalidBodies) {
+                    val response = lookup(payload, token)
+                    assertThat(response.statusCode()).describedAs(payload).isEqualTo(400)
+                    assertThat(json(response)["code"].asString()).describedAs(payload).isEqualTo("VALIDATION_FAILED")
+                }
+            }
+
+            private fun serviceToken(
+                clientId: String,
+                scope: String = "social.relationship.internal:read",
+                claims: Map<String, Any> = emptyMap(),
+            ): String = MockIssuer.token(clientId, scope, user = false, overrides = claims)
+
+            private fun lookupBody(
+                viewerId: UUID,
+                authorIds: List<UUID>,
+            ): String =
+                mapper.writeValueAsString(
+                    mapOf("viewerId" to viewerId.toString(), "authorIds" to authorIds.map(UUID::toString)),
+                )
+
+            private fun lookup(
+                body: String,
+                token: String?,
+            ): HttpResponse<String> {
+                val request =
+                    HttpRequest
+                        .newBuilder(URI("http://127.0.0.1:$port/api/v1/internal/relationships/lookup"))
+                        .timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/json")
+                token?.let { request.header("Authorization", "Bearer $it") }
+                return client.send(
+                    request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                    HttpResponse.BodyHandlers.ofString(),
+                )
+            }
+
+            private fun outboxCount(): Int =
+                db
+                    .sql("SELECT count(*) FROM relationship_outbox")
+                    .query(Int::class.java)
+                    .single()
         }
 
         @Suppress("UNCHECKED_CAST")

@@ -1142,6 +1142,75 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/internal/relationships/lookup:
+    post:
+      operationId: lookupRelationshipsInternal
+      summary: 서비스 간 관계 일괄 조회 (content 후기·activity 감상 기록 노출 판정용, D-V41-46·50)
+      description: |
+        **서비스 간 내부 API다.** web-bff와 브라우저에 노출하지 않는다(`/api/v1/internal/**`은 외부 라우팅·BFF 허용 목록에서 제외한다).
+        열람자 1명과 작성자 목록을 받아 작성자별로 `following`(열람자가 작성자를 ACTIVE로 팔로우, REQUESTED는 false)과
+        `blocked`(열람자와 작성자 사이에 어느 쪽이든 차단이 있으면 true)만 돌려준다. 차단의 방향·시각·생성자는 돌려주지 않는다.
+        `following`은 열람자→작성자 방향만 본다. 뮤트는 보지 않는다(D-V41-16).
+
+        - 인증: `client_credentials` 토큰, scope `social.relationship.internal:read`, `aud=social-service`. 허용 클라이언트는 `svc-content`와 `svc-activity`다(D-V41-48·50).
+          검증은 AUTH_INTERFACE §4.2 순서를 따른다: 토큰 없음·audience 실패 등은 401 `AUTH_UNAUTHENTICATED`, scope 부족은 403 `AUTH_INSUFFICIENT_SCOPE`(WWW-Authenticate insufficient_scope),
+          사용자 토큰·허용 클라이언트 아님은 403 `AUTH_FORBIDDEN`이다.
+        - 입력 상한: `authorIds` 1~100개, 중복 불가. 100은 기술 한도이며 정책이 아니다. 더 많이 확인하려면 호출자가 나눠 호출한다.
+        - 응답은 요청한 `authorIds` 전체를 요청 순서대로 한 항목씩 담는다. 누락·초과·중복 항목이 있으면 호출자는 실패로 본다.
+        - 존재하지 않는 사용자 ID와 열람자 본인 ID는 `following=false`, `blocked=false`다. 사용자 존재 여부를 확인하지 않고 알리지도 않는다.
+        - 차단 여부에 따라 달라지는 오류 코드·상태·헤더·지연 신호를 만들지 않는다. 차단은 `blocked` 필드로만 표현되며 어느 쪽이 차단했는지는 알 수 없다.
+        - 읽기 전용이며 멱등이다. 이벤트를 발행하지 않는다. 호출자는 응답을 요청 사이에 캐시하지 않는다.
+        - 오류·타임아웃·불완전 응답일 때 호출자의 동작은 fail-closed다(확인하지 못하면 숨긴다). 호출 측 규칙은 content `REVIEW_VISIBILITY.md`와 activity 계약 D-V41-50을 따른다.
+      x-contract-status: D-V41-46
+      security:
+        - platformOidc:
+            - social.relationship.internal:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RelationshipLookupRequest"
+            examples:
+              basic:
+                value:
+                  viewerId: 01a22161-fe80-7000-8000-00000000a001
+                  authorIds:
+                    - 01a22161-fe80-7000-8000-00000000a002
+                    - 01a22161-fe80-7000-8000-00000000a003
+                    - 01a22161-fe80-7000-8000-00000000a004
+      responses:
+        "200":
+          description: 작성자별 관계(요청 순서, 요청한 ID 전체)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelationshipLookupResponse"
+              examples:
+                basic:
+                  value:
+                    items:
+                      - authorId: 01a22161-fe80-7000-8000-00000000a002
+                        following: true
+                        blocked: false
+                      - authorId: 01a22161-fe80-7000-8000-00000000a003
+                        following: false
+                        blocked: false
+                      - authorId: 01a22161-fe80-7000-8000-00000000a004
+                        following: false
+                        blocked: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     platformOidc:
@@ -1873,6 +1942,47 @@ components:
             - string
             - "null"
           maxLength: 1000
+      additionalProperties: false
+    RelationshipLookupRequest:
+      type: object
+      description: 서비스 간 관계 일괄 조회 요청(D-V41-46). `authorIds` 상한 100은 기술 한도다.
+      required: [viewerId, authorIds]
+      properties:
+        viewerId:
+          $ref: "#/components/schemas/Uuid7"
+        authorIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid7"
+      additionalProperties: false
+    RelationshipLookupItem:
+      type: object
+      description: |
+        작성자 한 명과의 관계. `blocked`는 열람자와 작성자 사이 어느 한쪽 방향이라도 차단이 있으면 true이며 방향은 알 수 없다.
+        `following`은 열람자→작성자 ACTIVE 팔로우일 때만 true다.
+      required: [authorId, following, blocked]
+      properties:
+        authorId:
+          $ref: "#/components/schemas/Uuid7"
+        following:
+          type: boolean
+        blocked:
+          type: boolean
+      additionalProperties: false
+    RelationshipLookupResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: 요청한 `authorIds`와 같은 개수·같은 순서
+          items:
+            $ref: "#/components/schemas/RelationshipLookupItem"
       additionalProperties: false
   parameters:
     PageNumber:

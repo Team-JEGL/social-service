@@ -187,6 +187,18 @@ class RelationshipService(
         request: PageRequest,
     ) = store.mutes(owner, request)
 
+    @Transactional(readOnly = true)
+    fun lookup(request: RelationshipLookupRequest): RelationshipLookupResponse {
+        val hits = store.lookup(request.viewerId, request.authorIds)
+        val items =
+            request.authorIds.map { authorId ->
+                val blocked = authorId != request.viewerId && authorId in hits.blocked
+                val following = authorId != request.viewerId && !blocked && authorId in hits.following
+                RelationshipLookupItem(authorId, following, blocked)
+            }
+        return RelationshipLookupResponse(items)
+    }
+
     private fun publishFollow(
         follow: Follow,
         via: String,
