@@ -536,8 +536,11 @@ class RelationshipIntegrationTest
                 service.block(reverseBlocked, viewer)
 
                 val authors = listOf(followed, forwardBlocked, reverseBlocked, viewer) + List(96) { id() }
-                val response = lookup(lookupBody(viewer, authors), serviceToken("svc-content"))
+                val requestBody = lookupBody(viewer, authors)
+                assertThat(lookupContract.requestErrors(requestBody)).isEmpty()
+                val response = lookup(requestBody, serviceToken("svc-content"))
                 assertThat(response.statusCode()).isEqualTo(200)
+                assertThat(lookupContract.responseErrors(response.body())).isEmpty()
                 val items = json(response)["items"]
                 assertThat(items.size()).isEqualTo(100)
                 assertThat((0 until items.size()).map { items[it]["authorId"].asString() })

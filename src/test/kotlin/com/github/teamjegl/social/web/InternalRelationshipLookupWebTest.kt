@@ -8,6 +8,13 @@ import com.github.teamjegl.social.relationship.RelationshipLookupResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.springframework.dao.QueryTimeoutException
+import org.springframework.dao.TransientDataAccessResourceException
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.jdbc.CannotGetJdbcConnectionException
+import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.oauth2.jwt.Jwt
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
@@ -55,7 +62,9 @@ class InternalRelationshipLookupWebTest {
         assertThat(parsed.authorIds).containsExactly(first, second)
 
         val hundred = List(MAX_LOOKUP_AUTHORS) { "\"${ids.next()}\"" }.joinToString(",")
-        assertThat(parseLookupRequest(mapper.readTree("""{"viewerId":"$viewer","authorIds":[$hundred]}""")).authorIds)
+        val hundredPayload = """{"viewerId":"$viewer","authorIds":[$hundred]}"""
+        assertThat(openApi.requestErrors(hundredPayload)).isEmpty()
+        assertThat(parseLookupRequest(mapper.readTree(hundredPayload)).authorIds)
             .hasSize(MAX_LOOKUP_AUTHORS)
 
         val overLimit = List(MAX_LOOKUP_AUTHORS + 1) { "\"${ids.next()}\"" }.joinToString(",")
@@ -105,6 +114,30 @@ class InternalRelationshipLookupWebTest {
             assertThat(security.internalLookupToken(jwt("svc-content", "svc-content", extra)))
                 .describedAs("forbidden claim $claim")
                 .isFalse()
+        }
+    }
+
+    @Test
+    fun `problems maps storage outages to 503 SERVICE_UNAVAILABLE matching OpenAPI Problem schema`() {
+        val problems = Problems(mapper)
+        val failures =
+            listOf(
+                CannotGetJdbcConnectionException("db down"),
+                TransientDataAccessResourceException("pool unavailable"),
+                QueryTimeoutException("statement timed out"),
+            )
+        for (failure in failures) {
+            val request = MockHttpServletRequest("POST", "/api/v1/internal/relationships/lookup")
+            val response = MockHttpServletResponse()
+            problems.handle(failure, request, response)
+            assertThat(response.status).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value())
+            assertThat(response.contentType).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON_VALUE)
+            val body = response.contentAsString
+            assertThat(openApi.problemErrors(body)).isEmpty()
+            val problem = mapper.readTree(body)
+            assertThat(problem["code"].asString()).isEqualTo("SERVICE_UNAVAILABLE")
+            assertThat(problem["type"].asString()).isEqualTo("urn:team-jegl:problem:service-unavailable")
+            assertThat(problem["instance"].asString()).isEqualTo("/api/v1/internal/relationships/lookup")
         }
     }
 
