@@ -16,6 +16,8 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.transaction.CannotCreateTransactionException
+import org.springframework.transaction.TransactionTimedOutException
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
@@ -122,6 +124,8 @@ class InternalRelationshipLookupWebTest {
         val problems = Problems(mapper)
         val failures =
             listOf(
+                CannotCreateTransactionException("Could not open JDBC Connection for transaction"),
+                TransactionTimedOutException("Transaction timed out"),
                 CannotGetJdbcConnectionException("db down"),
                 TransientDataAccessResourceException("pool unavailable"),
                 QueryTimeoutException("statement timed out"),

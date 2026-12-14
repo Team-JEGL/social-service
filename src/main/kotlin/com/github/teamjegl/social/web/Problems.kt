@@ -13,6 +13,8 @@ import org.springframework.dao.TransientDataAccessResourceException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.transaction.CannotCreateTransactionException
+import org.springframework.transaction.TransactionTimedOutException
 import org.springframework.web.ErrorResponse
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -49,6 +51,8 @@ class Problems(
                     Problem(status, requestCodes[status] ?: "REQUEST_REJECTED")
                 }
 
+                is CannotCreateTransactionException,
+                is TransactionTimedOutException,
                 is DataAccessResourceFailureException,
                 is TransientDataAccessResourceException,
                 is QueryTimeoutException,
