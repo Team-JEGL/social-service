@@ -452,7 +452,7 @@ class RelationshipIntegrationTest
                     )
                 val outboxBefore = outboxCount()
 
-                for (clientId in listOf("svc-content", "svc-activity")) {
+                for (clientId in listOf("svc-content", "svc-activity", "svc-user")) {
                     val requestBody = lookupBody(viewer, authors)
                     assertThat(lookupContract.requestErrors(requestBody)).isEmpty()
                     val response = lookup(requestBody, serviceToken(clientId))
@@ -618,7 +618,7 @@ class RelationshipIntegrationTest
                 val forbiddenTokens =
                     listOf(
                         MockIssuer.token(viewer.toString(), "social.relationship.internal:read", user = true),
-                        serviceToken("svc-user"),
+                        serviceToken("svc-reward"),
                         serviceToken("svc-content", claims = mapOf("roles" to listOf("USER"))),
                     )
                 for (token in forbiddenTokens) {

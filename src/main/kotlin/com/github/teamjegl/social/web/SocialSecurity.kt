@@ -162,6 +162,6 @@ class SocialSecurity(
         const val INTERNAL_LOOKUP_SCOPE = "social.relationship.internal:read"
         val userClaims = setOf("roles", "auth_time", "amr", "sid")
         val forbiddenServiceClaims = userClaims + "acr"
-        val allowedInternalLookupClients = setOf("svc-content", "svc-activity")
+        val allowedInternalLookupClients = setOf("svc-content", "svc-activity", "svc-user")
     }
 }

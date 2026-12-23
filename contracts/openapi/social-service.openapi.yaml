@@ -1152,7 +1152,7 @@ paths:
         `blocked`(열람자와 작성자 사이에 어느 쪽이든 차단이 있으면 true)만 돌려준다. 차단의 방향·시각·생성자는 돌려주지 않는다.
         `following`은 열람자→작성자 방향만 본다. 뮤트는 보지 않는다(D-V41-16).
 
-        - 인증: `client_credentials` 토큰, scope `social.relationship.internal:read`, `aud=social-service`. 허용 클라이언트는 `svc-content`와 `svc-activity`다(D-V41-48·50).
+        - 인증: `client_credentials` 토큰, scope `social.relationship.internal:read`, `aud=social-service`. 허용 클라이언트는 `svc-content`, `svc-activity`, `svc-user`다(D-V41-48·50, svc-user는 user-service FOLLOWERS 판정용).
           검증은 AUTH_INTERFACE §4.2 순서를 따른다: 토큰 없음·audience 실패 등은 401 `AUTH_UNAUTHENTICATED`, scope 부족은 403 `AUTH_INSUFFICIENT_SCOPE`(WWW-Authenticate insufficient_scope),
           사용자 토큰·허용 클라이언트 아님은 403 `AUTH_FORBIDDEN`이다.
         - 입력 상한: `authorIds` 1~100개, 중복 불가. 100은 기술 한도이며 정책이 아니다. 더 많이 확인하려면 호출자가 나눠 호출한다.

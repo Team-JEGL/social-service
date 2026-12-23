@@ -104,11 +104,13 @@ class InternalRelationshipLookupWebTest {
     fun `internalLookupToken accepts only allowed client_credentials service tokens`() {
         assertThat(security.internalLookupToken(jwt("svc-content", "svc-content"))).isTrue()
         assertThat(security.internalLookupToken(jwt("svc-activity", "svc-activity"))).isTrue()
+        assertThat(security.internalLookupToken(jwt("svc-user", "svc-user"))).isTrue()
 
-        assertThat(security.internalLookupToken(jwt("svc-user", "svc-user"))).isFalse()
+        assertThat(security.internalLookupToken(jwt("svc-reward", "svc-reward"))).isFalse()
         assertThat(security.internalLookupToken(jwt("svc-ai-agent", "svc-ai-agent"))).isFalse()
         assertThat(security.internalLookupToken(jwt("web-bff", "web-bff"))).isFalse()
         assertThat(security.internalLookupToken(jwt("svc-activity", "svc-content"))).isFalse()
+        assertThat(security.internalLookupToken(jwt("svc-content", "svc-user"))).isFalse()
         assertThat(security.internalLookupToken(jwt(ids.next().toString(), "svc-content"))).isFalse()
 
         for (claim in listOf("roles", "auth_time", "amr", "sid", "acr")) {
