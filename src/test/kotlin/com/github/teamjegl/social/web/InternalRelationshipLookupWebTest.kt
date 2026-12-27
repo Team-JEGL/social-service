@@ -105,6 +105,7 @@ class InternalRelationshipLookupWebTest {
         assertThat(security.internalLookupToken(jwt("svc-content", "svc-content"))).isTrue()
         assertThat(security.internalLookupToken(jwt("svc-activity", "svc-activity"))).isTrue()
         assertThat(security.internalLookupToken(jwt("svc-user", "svc-user"))).isTrue()
+        assertThat(security.internalLookupToken(jwt("svc-community", "svc-community"))).isTrue()
 
         assertThat(security.internalLookupToken(jwt("svc-reward", "svc-reward"))).isFalse()
         assertThat(security.internalLookupToken(jwt("svc-ai-agent", "svc-ai-agent"))).isFalse()
