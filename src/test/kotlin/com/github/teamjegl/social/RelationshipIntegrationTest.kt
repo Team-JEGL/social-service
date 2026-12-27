@@ -452,7 +452,7 @@ class RelationshipIntegrationTest
                     )
                 val outboxBefore = outboxCount()
 
-                for (clientId in listOf("svc-content", "svc-activity", "svc-user")) {
+                for (clientId in listOf("svc-content", "svc-activity", "svc-user", "svc-community")) {
                     val requestBody = lookupBody(viewer, authors)
                     assertThat(lookupContract.requestErrors(requestBody)).isEmpty()
                     val response = lookup(requestBody, serviceToken(clientId))
@@ -577,6 +577,7 @@ class RelationshipIntegrationTest
                 val now = Instant.now().epochSecond
                 val invalidTokens =
                     listOf(
+                        serviceToken("svc-community", claims = mapOf("aud" to listOf("community-service"))),
                         serviceToken("svc-content", claims = mapOf("aud" to listOf("user-service"))),
                         serviceToken("svc-content", claims = mapOf("iss" to "https://wrong.issuer.test")),
                         serviceToken("svc-content", claims = mapOf("iat" to now - 700, "exp" to now - 120)),
@@ -602,12 +603,14 @@ class RelationshipIntegrationTest
                 val viewer = user()
                 val body = lookupBody(viewer, listOf(user()))
 
-                val missingScope = lookup(body, serviceToken("svc-content", scope = "social.relationship:read"))
-                assertThat(missingScope.statusCode()).isEqualTo(403)
-                assertThat(lookupContract.problemErrors(missingScope.body())).isEmpty()
-                assertThat(json(missingScope)["code"].asString()).isEqualTo("AUTH_INSUFFICIENT_SCOPE")
-                assertThat(missingScope.headers().firstValue("WWW-Authenticate"))
-                    .contains("""Bearer error="insufficient_scope", scope="social.relationship.internal:read"""")
+                for (clientId in listOf("svc-content", "svc-community")) {
+                    val missingScope = lookup(body, serviceToken(clientId, scope = "social.relationship:read"))
+                    assertThat(missingScope.statusCode()).isEqualTo(403)
+                    assertThat(lookupContract.problemErrors(missingScope.body())).isEmpty()
+                    assertThat(json(missingScope)["code"].asString()).isEqualTo("AUTH_INSUFFICIENT_SCOPE")
+                    assertThat(missingScope.headers().firstValue("WWW-Authenticate"))
+                        .contains("""Bearer error="insufficient_scope", scope="social.relationship.internal:read"""")
+                }
 
                 val userTokenWrongScope = MockIssuer.token(viewer.toString(), "social.relationship:read", user = true)
                 val userWrongScope = lookup(body, userTokenWrongScope)
@@ -619,6 +622,8 @@ class RelationshipIntegrationTest
                     listOf(
                         MockIssuer.token(viewer.toString(), "social.relationship.internal:read", user = true),
                         serviceToken("svc-reward"),
+                        serviceToken("svc-community", claims = mapOf("client_id" to "svc-user")),
+                        serviceToken("svc-community", claims = mapOf("sid" to "session")),
                         serviceToken("svc-content", claims = mapOf("roles" to listOf("USER"))),
                     )
                 for (token in forbiddenTokens) {
@@ -627,6 +632,24 @@ class RelationshipIntegrationTest
                     assertThat(lookupContract.problemErrors(response.body())).isEmpty()
                     assertThat(json(response)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
                     assertThat(response.headers().firstValue("WWW-Authenticate")).isEmpty()
+                }
+            }
+
+            @Test
+            fun `community service cannot use user relationship endpoints even with their scopes`() {
+                val scopes = "social.relationship.internal:read social.relationship:read social.relationship:write"
+                val token = serviceToken("svc-community", scope = scopes)
+                for ((method, path) in listOf("GET" to "/following", "PUT" to "/following/${id()}")) {
+                    val request =
+                        HttpRequest
+                            .newBuilder(URI("http://127.0.0.1:$port/api/v1/me$path"))
+                            .timeout(Duration.ofSeconds(10))
+                            .header("Authorization", "Bearer $token")
+                            .method(method, HttpRequest.BodyPublishers.noBody())
+                            .build()
+                    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+                    assertThat(response.statusCode()).isEqualTo(403)
+                    assertThat(json(response)["code"].asString()).isEqualTo("AUTH_FORBIDDEN")
                 }
             }
 
